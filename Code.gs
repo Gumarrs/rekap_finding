@@ -7,7 +7,16 @@
  * - Jalankan setupCheck() sekali dari editor untuk memeriksa akses folder.
  * - Untuk file XLSX, aktifkan Advanced Google Service: Drive API.
  *
- * Perubahan terbaru:
+ * Perubahan terbaru (aturan temuan & urutan tulis):
+ * - Penyusutan: temuan jika QTY > 0 (lampu tidak perlu), ATAU |Persentase| > 6 DAN lampu merah.
+ *   Pengecualian tidak direkap: lampu merah + |%| = 100. Barang baru datang tetap hanya catatan.
+ *   Persentase dibaca dari tampilan sel, jadi "6%" dan angka 6 sama-sama dibaca 6.
+ * - Variance: Buah Potong/Frozen |Qty|>2 atau (|Qty|>=1 & merah); Buah Peras |Qty|>0.5 atau
+ *   (|Qty|>=0.5 & merah); Cemilan Qty<>0 & merah, kecuali Singkong Qty>=87.5 dan Kentang Goreng
+ *   Qty>=200 (tanpa lampu); NPD Kurma/Air Kelapa/Daging Kelapa: ambang ATAU merah.
+ * - Mode BOTH: semua baris Variance ditulis dulu (urut tanggal, store), baru semua Penyusutan.
+ *
+ * Perubahan sebelumnya:
  * - Semua file spreadsheet di folder Tahun > Bulan dibaca sebagai file store (tanpa syarat
  *   awalan "DATA ANALYSIS"). Nama store = nama file dikurangi token pembungkus (DATA, ANALYSIS,
  *   tahun, bulan) di awal/akhir nama.
@@ -505,7 +514,7 @@ function openStoreSpreadsheet_(fileInfo) {
 
 /**
  * ============================================================================
- * 3. RULE ENGINE (TIDAK DIUBAH)
+ * 3. RULE ENGINE
  * ============================================================================
  */
 function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode) {
@@ -518,14 +527,18 @@ function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode)
   // --------------------------------------------------------------------------
   // A. SHEET PENYUSUTAN -> KLASIFIKASI: ANOMALI DATA | FINDING SHEET: PENYUSUTAN
   //    Aturan:
-  //    1) Indicator lamp merah (🔴) DAN (QTY > 2 atau QTY < -2), ATAU
-  //    2) QTY plus (QTY > 0)
+  //    1) QTY plus (QTY > 0), lampu tidak perlu, ATAU
+  //    2) |Persentase| > 6 DAN indicator lamp merah (🔴)
+  //    Pengecualian (tidak direkap): lamp merah + |Persentase| = 100.
+  //    Barang baru datang (merah, QTY 0, % 0) hanya jadi catatan.
   //    Item buah ditulis sebagai buah utuh: contoh "Alpukat (Utuh)"
   // --------------------------------------------------------------------------
   if (checkPen) {
     const shPen = findSheetFlexible_(storeSs, "Penyusutan");
     if (shPen && shPen.getLastRow() >= 4) {
-      const penData = shPen.getDataRange().getValues();
+      const penRange = shPen.getDataRange();
+      const penData = penRange.getValues();
+      const penDisplay = penRange.getDisplayValues(); // untuk membaca persentase sesuai tampilan sel
       let penCategory = "BUAH POTONG";
 
       for (let r = 0; r < penData.length; r++) {
@@ -554,7 +567,7 @@ function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode)
           const sys  = toNumberOrNull_(penData[r][sysCol]);
           const act  = toNumberOrNull_(penData[r][actCol]);
           const qty  = toNumberOrNull_(penData[r][qtyCol]);
-          const pct  = toNumberOrNull_(penData[r][pctCol]);
+          const pct  = toPercentPointsOrNull_(penDisplay[r][pctCol], penData[r][pctCol]);
           const lamp = String(penData[r][lampCol] || "").trim();
 
           if (qty === null) continue;
@@ -569,10 +582,13 @@ function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode)
             continue;
           }
 
-          const isPlusAnomaly     = (qty > 0);
-          const isRedRangeAnomaly = (isLampRed && (qty > 2 || qty < -2));
+          // Pengecualian: merah + 100% tidak direkap
+          if (isLampRed && pct !== null && Math.round(Math.abs(pct) * 100) / 100 === 100) continue;
 
-          if (isPlusAnomaly || isRedRangeAnomaly) {
+          const isPlusAnomaly   = (qty > 0);
+          const isRedPctAnomaly = (isLampRed && pct !== null && Math.abs(pct) > 6);
+
+          if (isPlusAnomaly || isRedPctAnomaly) {
             findings.push({
               dataDate: d,
               klasifikasi: "ANOMALI DATA",
@@ -588,7 +604,7 @@ function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode)
 
   // --------------------------------------------------------------------------
   // B. SHEET VARIANCE - USAGE -> KLASIFIKASI: DATA VARIANCE ± | FINDING SHEET: ANALYSIS - USAGE
-  //    Aturan: Persis sama dengan skrip Auto Red Variance - Usage
+  //    Aturan per kategori: lihat isVarianceAnomaly_
   // --------------------------------------------------------------------------
   if (checkVar) {
     const shVar = findSheetFlexible_(storeSs, "Variance - Usage");
@@ -649,7 +665,7 @@ function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode)
 
 /**
  * ============================================================================
- * RULE ENGINE VARIANCE - USAGE (IDENTIK DENGAN SKRIP AUTO RED)
+ * RULE ENGINE VARIANCE - USAGE
  * ============================================================================
  */
 function isVarianceAnomaly_(category, itemUpper, qty, lamp) {
@@ -658,23 +674,26 @@ function isVarianceAnomaly_(category, itemUpper, qty, lamp) {
 
   switch (category) {
     case "BUAH POTONG":
-      if (absQty > 2.5) return true;
+    case "BUAH FROZEN":
+      if (absQty > 2) return true;
       if (absQty >= 1 && isLampRed) return true;
       return false;
 
-    case "BUAH FROZEN":
-      return (absQty >= 1) && isLampRed;
-
     case "BUAH PERAS":
-      return (absQty >= 0.5) && isLampRed;
+      if (absQty > 0.5) return true;
+      if (absQty >= 0.5 && isLampRed) return true;
+      return false;
 
     case "CEMILAN":
+      // Pengecualian: Singkong & Kentang Goreng memakai ambang Qty sendiri (tanpa lampu)
+      if (itemUpper === "SINGKONG") return qty >= 87.5;
+      if (itemUpper === "KENTANG GORENG") return qty >= 200;
       return (qty !== 0) && isLampRed;
 
     case "NEW PRODUCT DEVELOPMENT":
-      if (itemUpper === "KURMA") return (absQty >= 50) && isLampRed;
-      if (itemUpper === "AIR KELAPA") return (absQty >= 200) && isLampRed;
-      if (itemUpper === "DAGING KELAPA") return (absQty >= 0.1) && isLampRed;
+      if (itemUpper === "KURMA") return (absQty >= 50) || isLampRed;
+      if (itemUpper === "AIR KELAPA") return (absQty >= 200) || isLampRed;
+      if (itemUpper === "DAGING KELAPA") return (absQty >= 0.1) || isLampRed;
       if (itemUpper === "BAKMIE" || itemUpper === "BAKSO" || itemUpper === "TAHU WALIK") {
         return (qty !== 0) && isLampRed;
       }
@@ -848,19 +867,20 @@ function findLastFilledDataRow_(sheet) {
 }
 
 /**
- * Urutkan baris baru: tanggal data (kolom A) naik, lalu store, lalu klasifikasi/finding sheet.
- * Urutan item dalam kelompok yang sama mengikuti urutan baca di sheet (stabil lewat index).
+ * Urutkan baris baru. Kelompok: Variance (ANALYSIS - USAGE) lebih dulu, baru Penyusutan.
+ * Di dalam tiap kelompok: tanggal data (kolom A) naik, lalu store (kolom D), lalu urutan baca
+ * di sheet (stabil lewat index). Pada mode satu jenis saja, hanya ada satu kelompok.
  */
 function sortRowsByDate_(rows) {
+  const groupRank = function(r) { return String(r[5]) === 'ANALYSIS - USAGE' ? 0 : 1; };
   return rows.map(function(r, i) { return {r:r, i:i}; })
     .sort(function(a, b) {
+      const ga = groupRank(a.r), gb = groupRank(b.r);
+      if (ga !== gb) return ga - gb;
       const da = Number(a.r[0]), db = Number(b.r[0]);
       if (da !== db) return da - db;
       const sa = String(a.r[3]), sb = String(b.r[3]);
       if (sa !== sb) return sa < sb ? -1 : 1;
-      const ka = String(a.r[4]) + '|' + String(a.r[5]);
-      const kb = String(b.r[4]) + '|' + String(b.r[5]);
-      if (ka !== kb) return ka < kb ? -1 : 1;
       return a.i - b.i;
     })
     .map(function(x) { return x.r; });
@@ -942,6 +962,19 @@ function toNumberOrNull_(val) {
   if (!cleaned) return null;
   const parsed = Number(cleaned);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+/**
+ * Baca persentase sesuai tampilan sel: "6%" -> 6, "6,5%" -> 6.5, angka biasa 6 -> 6.
+ * Dengan begitu sel berformat persen (nilai mentah 0.06) dan sel angka biasa sama-sama benar.
+ */
+function toPercentPointsOrNull_(display, raw) {
+  const s = String(display === undefined || display === null ? "" : display).trim();
+  if (s) {
+    const n = toNumberOrNull_(s.replace(/%/g, ""));
+    if (n !== null) return n;
+  }
+  return toNumberOrNull_(raw);
 }
 
 function normalizeKey_(s) {
