@@ -18,6 +18,7 @@
       --green:#16a34a;  --green-s:#dcf7e5;
       --amber:#b45309;  --amber-s:#fff0cc;
       --red:#be123c;    --red-s:#ffe4ea;
+      --hl:#ea4335;     --hl-s:#fde8e6;
       --head:"Bricolage Grotesque","Figtree","Segoe UI",Arial,sans-serif;
       --body:Figtree,"Segoe UI",Roboto,Arial,sans-serif;
     }
@@ -28,12 +29,20 @@
     :focus-visible{outline:3px solid rgba(124,58,237,.45);outline-offset:2px}
 
     /* Header */
-    .top{position:relative;overflow:hidden;padding:30px 16px 56px;color:#fff;background:linear-gradient(115deg,#5b21b6 0%,#7c3aed 38%,#db2777 78%,#f97316 120%)}
+    .top{position:relative;overflow:hidden;padding:28px 16px 56px;color:#fff;background:linear-gradient(115deg,#5b21b6 0%,#7c3aed 38%,#db2777 78%,#f97316 120%)}
     .top:before,.top:after{content:"";position:absolute;border-radius:50%;pointer-events:none}
     .top:before{width:260px;height:260px;right:-60px;top:-120px;background:rgba(255,255,255,.12)}
     .top:after{width:140px;height:140px;left:38%;bottom:-90px;background:rgba(255,255,255,.1)}
-    .top-in{position:relative;z-index:1;max-width:1160px;margin:0 auto}
-    h1{font:800 38px/1 var(--head);letter-spacing:-.025em;margin:0}
+    .top-in{position:relative;z-index:1;max-width:1160px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+    .brand h1{font:800 38px/1 var(--head);letter-spacing:-.025em;margin:0}
+    .brand .tagline{margin:6px 0 0;font-size:13.5px;font-weight:500;color:rgba(255,255,255,.9);letter-spacing:.01em}
+
+    /* Top-right mode tabs */
+    .tabs{display:inline-flex;gap:6px;padding:5px;border-radius:16px;background:rgba(29,27,58,.24);border:1px solid rgba(255,255,255,.22);backdrop-filter:blur(6px)}
+    .tab{border:0;background:transparent;color:rgba(255,255,255,.88);padding:9px 16px;border-radius:11px;font-weight:700;font-size:13.5px;cursor:pointer;transition:background .15s,color .15s,box-shadow .15s;white-space:nowrap}
+    .tab:hover:not(.active){background:rgba(255,255,255,.14);color:#fff}
+    .tab.active{background:#fff;color:var(--ink);box-shadow:0 4px 12px rgba(29,27,58,.2)}
+    .tab .t-idx{display:inline-block;margin-right:4px;opacity:.75}
 
     .wrap{max-width:1160px;margin:-34px auto 0;padding:0 16px 130px;position:relative;z-index:2}
     .cols{display:grid;gap:14px}
@@ -76,6 +85,10 @@
     .seg input:checked + span{background:var(--c);color:#fff;box-shadow:0 3px 8px rgba(0,0,0,.18)}
     .seg input:focus-visible + span{outline:3px solid rgba(234,88,12,.4)}
     .hint{margin:9px 0 0;color:var(--muted);font-size:12px}
+
+    /* Highlight legend pill on Auto Finding */
+    .hl-info{display:flex;align-items:center;gap:8px;margin:0 0 12px;padding:9px 12px;border-radius:12px;background:var(--hl-s);border:1px solid rgba(234,67,53,.28);color:#7f1d1d;font-size:12.5px;font-weight:500}
+    .hl-swatch{flex:none;width:14px;height:14px;border-radius:4px;background:#ea4335;box-shadow:0 1px 3px rgba(0,0,0,.2)}
 
     .pillrow{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
     .pill{border:0;background:var(--cs);color:var(--c);border-radius:999px;padding:6px 13px;font-size:12.5px;font-weight:700;cursor:pointer}
@@ -135,6 +148,7 @@
     .sum b{display:block;font-weight:750}
     .sum span{display:block;color:var(--muted);font-size:12.5px}
     .go{display:inline-flex;align-items:center;gap:9px;border:0;border-radius:14px;background:linear-gradient(110deg,#7c3aed,#db2777 70%,#f97316);color:#fff;font-weight:750;font-size:15px;padding:13px 26px;cursor:pointer;white-space:nowrap;box-shadow:0 8px 18px rgba(219,39,119,.28)}
+    .go.hl-mode{background:linear-gradient(110deg,#dc2626,#ea4335 65%,#ea580c);box-shadow:0 8px 18px rgba(234,67,53,.3)}
     .go:hover:not(:disabled){filter:brightness(1.07)}
     .go:disabled{background:#cfcbe3;box-shadow:none;cursor:not-allowed}
     .spin{width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;animation:rot .7s linear infinite}
@@ -169,20 +183,29 @@
     .confetti i{position:absolute;top:-14px;width:9px;height:14px;border-radius:2px;animation:fall 2.4s ease-in forwards}
     @keyframes fall{to{transform:translateY(560px) rotate(540deg);opacity:0}}
 
-    @media(max-width:520px){h1{font-size:30px}.stat b{font-size:22px}.go{padding:13px 18px}.banner{flex-wrap:wrap}}
+    @media(max-width:520px){.brand h1{font-size:30px}.stat b{font-size:22px}.go{padding:13px 18px}.banner{flex-wrap:wrap}.tabs{width:100%}.tab{flex:1;text-align:center}}
     @media(prefers-reduced-motion:reduce){.skeleton,.spin,.dialog,.badge path,.confetti i{animation:none}.badge path{stroke-dashoffset:0}.confetti{display:none}}
   </style>
 </head>
 <body>
   <header class="top">
-    <div class="top-in"><h1>Auto-Finding</h1></div>
+    <div class="top-in">
+      <div class="brand">
+        <h1>ARFI</h1>
+        <p class="tagline">Automatically Recap Findings Identification</p>
+      </div>
+      <nav class="tabs" role="tablist" aria-label="Menu ARFI">
+        <button id="tabRecap" class="tab active" type="button" role="tab" aria-selected="true" data-tab="RECAP"><span class="t-idx">1.</span>Auto Recap</button>
+        <button id="tabFinding" class="tab" type="button" role="tab" aria-selected="false" data-tab="FINDING"><span class="t-idx">2.</span>Auto Finding</button>
+      </nav>
+    </div>
   </header>
 
   <div class="wrap">
     <div class="cols">
       <aside class="side">
         <section class="card c-violet">
-          <div class="ch"><span class="num">1</span><div><h2>Periode</h2><p class="sub">Pilih tahun dan bulan</p></div></div>
+          <div class="ch"><span class="num" id="numPeriod">1</span><div><h2>Periode</h2><p class="sub">Pilih tahun dan bulan</p></div></div>
           <div class="row2">
             <div><label class="f" for="year">Tahun</label><select id="year"></select></div>
             <div><label class="f" for="month">Bulan</label><select id="month"></select></div>
@@ -190,7 +213,7 @@
         </section>
 
         <section class="card c-teal">
-          <div class="ch"><span class="num">2</span><div><h2>Yang diperiksa</h2><p class="sub">Pilih jenis analisis</p></div></div>
+          <div class="ch"><span class="num" id="numMode">2</span><div><h2>Yang diperiksa</h2><p class="sub">Pilih jenis analisis</p></div></div>
           <div class="opts" role="radiogroup" aria-label="Jenis pemeriksaan">
             <label class="opt"><input type="radio" name="targetMode" value="BOTH" checked><span><b>Penyusutan dan variance usage</b><em>Periksa keduanya sekaligus</em></span></label>
             <label class="opt"><input type="radio" name="targetMode" value="PENYUSUTAN"><span><b>Penyusutan saja</b><em>Sheet Penyusutan</em></span></label>
@@ -198,8 +221,8 @@
           </div>
         </section>
 
-        <section class="card c-orange">
-          <div class="ch"><span class="num">3</span><div><h2>Tulis ke sheet</h2><p class="sub">Tujuan di file Finding</p></div></div>
+        <section id="cardSheet" class="card c-orange">
+          <div class="ch"><span class="num" id="numSheet">3</span><div><h2>Tulis ke sheet</h2><p class="sub">Tujuan di file Finding</p></div></div>
           <div class="seg" role="radiogroup" aria-label="Sheet tujuan">
             <label><input type="radio" name="targetSheet" value="AUTO" checked><span>Otomatis</span></label>
             <label><input type="radio" name="targetSheet" value="REGION 1"><span>Region 1</span></label>
@@ -209,7 +232,7 @@
         </section>
 
         <section class="card c-pink">
-          <div class="ch"><span class="num">4</span><div><h2>Tanggal</h2><p class="sub">Rentang data yang dipindai</p></div></div>
+          <div class="ch"><span class="num" id="numDate">4</span><div><h2>Tanggal</h2><p class="sub">Rentang data yang dipindai</p></div></div>
           <div class="row2">
             <div><label class="f" for="startDay">Dari</label><input type="number" id="startDay" min="1" max="31" value="1" inputmode="numeric"></div>
             <div><label class="f" for="endDay">Sampai</label><input type="number" id="endDay" min="1" max="31" value="31" inputmode="numeric"></div>
@@ -230,8 +253,13 @@
 
         <section class="card c-green">
           <div class="store-head">
-            <div class="ch" style="margin:0"><span class="num">5</span><div><h2>Pilih store</h2><p class="sub">Dari file Data Analysis bulan ini</p></div></div>
+            <div class="ch" style="margin:0"><span class="num" id="numStore">5</span><div><h2>Pilih store</h2><p class="sub">Dari file Data Analysis bulan ini</p></div></div>
             <div class="count" aria-live="polite"><b id="countNum">0</b><span>dipilih</span></div>
+          </div>
+
+          <div id="hlInfo" class="hl-info" hidden>
+            <span class="hl-swatch" aria-hidden="true"></span>
+            <span>Sel temuan di file Data Analysis akan diwarnai <b>#ea4335</b> (Variance: kolom <b>QTY</b> · Penyusutan: kolom <b>QTY &amp; %</b>).</span>
           </div>
 
           <div id="notice" class="alert warn" hidden></div>
@@ -272,9 +300,9 @@
       <h3 id="dTitle">Berhasil</h3>
       <p class="when" id="dSub"></p>
       <div class="stats">
-        <div class="stat s0"><b id="dScan">0</b><span>Store dipindai</span></div>
-        <div class="stat s1"><b id="dR1">0</b><span>Ke Region 1</span></div>
-        <div class="stat s2"><b id="dR2">0</b><span>Ke Region 2</span></div>
+        <div class="stat s0"><b id="dStat0">0</b><span id="dStat0Lbl">Store dipindai</span></div>
+        <div class="stat s1"><b id="dStat1">0</b><span id="dStat1Lbl">Ke Region 1</span></div>
+        <div class="stat s2"><b id="dStat2">0</b><span id="dStat2Lbl">Ke Region 2</span></div>
       </div>
       <div id="dNotes"></div>
       <div class="acts">
@@ -286,13 +314,17 @@
 
 <script>
   const $ = id => document.getElementById(id);
+  let activeTab = 'RECAP'; // 'RECAP' | 'FINDING'
   let allStores = [], unmatched = [], selected = {}, current = null, reqId = 0, running = false, emptyMsg = '', lastResult = null;
 
   document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.tab').forEach(function (t) {
+      t.addEventListener('click', function () { switchTab(t.dataset.tab); });
+    });
     $('year').addEventListener('change', function () { load($('year').value, $('month').value); });
     $('month').addEventListener('change', function () { load($('year').value, $('month').value); });
     $('search').addEventListener('input', renderStores);
-    $('btnRun').addEventListener('click', runFinding);
+    $('btnRun').addEventListener('click', handleRunClick);
     $('qYesterday').addEventListener('click', function () { setDays(yesterday(), yesterday()); });
     $('qMonth').addEventListener('click', function () { setDays(1, daysInMonth()); });
     ['startDay', 'endDay'].forEach(function (id) { $(id).addEventListener('input', updateSummary); });
@@ -306,8 +338,59 @@
     $('overlay').addEventListener('click', function (e) { if (e.target === $('overlay')) closeDialog(); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('overlay').hidden) closeDialog(); });
     $('bannerBtn').addEventListener('click', function () { if (lastResult) openDialog(lastResult, false); });
+    syncTabUI();
     load();
   });
+
+  /* ---------- Tab switching ---------- */
+  function switchTab(tab) {
+    if (running || tab === activeTab) return;
+    activeTab = tab;
+    $('banner').hidden = true;
+    $('errorBox').hidden = true;
+    syncTabUI();
+    syncNotices();
+    renderStores();
+    renderUnmatched();
+    updateSummary();
+  }
+
+  function syncTabUI() {
+    const isFinding = (activeTab === 'FINDING');
+    $('tabRecap').classList.toggle('active', !isFinding);
+    $('tabRecap').setAttribute('aria-selected', String(!isFinding));
+    $('tabFinding').classList.toggle('active', isFinding);
+    $('tabFinding').setAttribute('aria-selected', String(isFinding));
+
+    $('cardSheet').hidden = isFinding;
+    $('hlInfo').hidden = !isFinding;
+
+    // Renumber steps cleanly
+    $('numPeriod').textContent = '1';
+    $('numMode').textContent = '2';
+    if (isFinding) {
+      $('numDate').textContent = '3';
+      $('numStore').textContent = '4';
+    } else {
+      $('numSheet').textContent = '3';
+      $('numDate').textContent = '4';
+      $('numStore').textContent = '5';
+    }
+
+    const btn = $('btnRun');
+    btn.classList.toggle('hl-mode', isFinding);
+    if (!running) {
+      btn.textContent = isFinding ? 'Highlight temuan' : 'Tulis finding';
+    }
+  }
+
+  function syncNotices() {
+    if (!current) return;
+    const isFinding = (activeTab === 'FINDING');
+    const msg = isFinding ? (current.dataWarning || '') : (current.warning || '');
+    if (msg) showNotice(msg); else $('notice').hidden = true;
+    emptyMsg = msg || 'Tidak ada store untuk periode ini.';
+  }
 
   /* ---------- Data loading ---------- */
   function load(year, month) {
@@ -346,8 +429,7 @@
     allStores = d.stores || [];
     unmatched = d.unmatchedHandle || [];
     selected = {};
-    emptyMsg = d.warning || 'Tidak ada store untuk periode ini.';
-    if (d.warning) showNotice(d.warning);
+    syncNotices();
     setDefaultDateRange();
     renderStores();
     renderUnmatched();
@@ -380,9 +462,17 @@
   function renderStores() {
     const q = $('search').value.trim().toUpperCase();
     const box = $('stores'); box.innerHTML = '';
+    const r1Count = allStores.filter(function (s) { return s.region === 'REGION 1'; }).length;
+    const r2Count = allStores.filter(function (s) { return s.region === 'REGION 2'; }).length;
+
     $('cAll').textContent = allStores.length;
-    $('cR1').textContent = allStores.filter(function (s) { return s.region === 'REGION 1'; }).length;
-    $('cR2').textContent = allStores.filter(function (s) { return s.region === 'REGION 2'; }).length;
+    $('cR1').textContent = r1Count;
+    $('cR2').textContent = r2Count;
+
+    // Sembunyikan chip Region 1/2 jika file Finding tidak ada (tidak ada data region)
+    const hasRegions = (r1Count > 0 || r2Count > 0);
+    document.querySelector('[data-filter="REGION 1"]').hidden = !hasRegions;
+    document.querySelector('[data-filter="REGION 2"]').hidden = !hasRegions;
 
     const list = allStores.filter(function (s) { return s.name.toUpperCase().indexOf(q) > -1; });
     if (!list.length) {
@@ -390,6 +480,8 @@
       e.textContent = allStores.length ? 'Tidak ada store yang cocok dengan pencarian.' : emptyMsg;
       box.appendChild(e); return;
     }
+
+    const isFinding = (activeTab === 'FINDING');
     list.forEach(function (st) {
       const tile = document.createElement('label');
       tile.className = 'tile ' + (st.region === 'REGION 1' ? 'r1' : st.region === 'REGION 2' ? 'r2' : 'r0') + (selected[st.name] ? ' on' : '');
@@ -401,9 +493,14 @@
         updateSummary();
       });
       const n = document.createElement('span'); n.className = 't-name'; n.textContent = st.name;
-      const m = document.createElement('span'); m.className = 't-meta';
-      m.textContent = st.region === 'REGION 1' ? 'Region 1' : st.region === 'REGION 2' ? 'Region 2' : 'Belum ada di STORE HANDLE';
-      tile.append(cb, n, m);
+      tile.append(cb, n);
+
+      if (st.region === 'REGION 1' || st.region === 'REGION 2' || !isFinding) {
+        const m = document.createElement('span'); m.className = 't-meta';
+        m.textContent = st.region === 'REGION 1' ? 'Region 1' : st.region === 'REGION 2' ? 'Region 2' : 'Belum ada di STORE HANDLE';
+        tile.appendChild(m);
+      }
+
       box.appendChild(tile);
     });
   }
@@ -416,7 +513,7 @@
 
   function renderUnmatched() {
     const d = $('unmatched');
-    if (!unmatched.length || !allStores.length) { d.hidden = true; return; }
+    if (activeTab === 'FINDING' || !unmatched.length || !allStores.length) { d.hidden = true; return; }
     d.hidden = false;
     $('unmatchedSum').textContent = unmatched.length + ' store di STORE HANDLE belum punya file Data Analysis bulan ini';
     const ul = $('unmatchedList'); ul.innerHTML = '';
@@ -432,90 +529,189 @@
     $('countNum').textContent = n;
     const a = $('startDay').value, b = $('endDay').value;
     const mName = $('month').selectedOptions.length ? $('month').selectedOptions[0].textContent.replace(/\s*\(.*\)$/, '') : '';
+    const isFinding = (activeTab === 'FINDING');
+
     $('sumMain').textContent = n ? n + ' store dipilih' : 'Pilih store dulu';
-    $('sumSub').textContent = 'Tanggal ' + a + (a === b ? '' : ' sampai ' + b) + ' · ' + mName + ' ' + $('year').value;
+    $('sumSub').textContent = (isFinding ? 'Auto Finding · ' : 'Auto Recap · ') + 'Tanggal ' + a + (a === b ? '' : ' sampai ' + b) + ' · ' + mName + ' ' + $('year').value;
 
-    const noRegion = names.filter(function (nm) {
-      const s = allStores.find(function (x) { return x.name === nm; });
-      return s && !s.region;
-    });
     const note = $('regionNote');
-    if (currentValue('targetSheet') === 'AUTO' && noRegion.length) {
-      note.textContent = noRegion.length + ' store terpilih belum ada di STORE HANDLE, jadi dilewati pada mode Otomatis. Pilih Region 1 atau Region 2, atau tambahkan store ke STORE HANDLE.';
-      note.hidden = false;
-    } else { note.hidden = true; }
+    if (!isFinding && currentValue('targetSheet') === 'AUTO') {
+      const noRegion = names.filter(function (nm) {
+        const s = allStores.find(function (x) { return x.name === nm; });
+        return s && !s.region;
+      });
+      if (noRegion.length) {
+        note.textContent = noRegion.length + ' store terpilih belum ada di STORE HANDLE, jadi dilewati pada mode Otomatis. Pilih Region 1 atau Region 2, atau tambahkan store ke STORE HANDLE.';
+        note.hidden = false;
+      } else {
+        note.hidden = true;
+      }
+    } else {
+      note.hidden = true;
+    }
 
-    if (!running) $('btnRun').disabled = !(current && current.findingFileId) || n === 0;
+    if (!running) {
+      if (isFinding) {
+        $('btnRun').disabled = (n === 0);
+      } else {
+        $('btnRun').disabled = !(current && current.findingFileId) || n === 0;
+      }
+    }
   }
 
   /* ---------- Run ---------- */
+  function handleRunClick() {
+    if (activeTab === 'FINDING') runHighlight();
+    else runFinding();
+  }
+
+  function validateInputs(names) {
+    if (!names.length) { showError('Pilih minimal 1 store.'); return false; }
+    const a = Number($('startDay').value), b = Number($('endDay').value);
+    if (!(a >= 1) || !(b >= a) || b > daysInMonth()) {
+      showError('Rentang tanggal tidak valid. Bulan ini punya ' + daysInMonth() + ' hari.');
+      return false;
+    }
+    return true;
+  }
+
   function runFinding() {
     hideMessages();
     $('banner').hidden = true;
     const names = Object.keys(selected);
+    if (!validateInputs(names)) return;
+
     const payload = {
       year: $('year').value, month: $('month').value, selectedStores: names,
       startDay: $('startDay').value, endDay: $('endDay').value,
       targetMode: currentValue('targetMode'), targetSheet: currentValue('targetSheet')
     };
-    if (!names.length) { showError('Pilih minimal 1 store.'); return; }
-    const a = Number(payload.startDay), b = Number(payload.endDay);
-    if (!(a >= 1) || !(b >= a) || b > daysInMonth()) { showError('Rentang tanggal tidak valid. Bulan ini punya ' + daysInMonth() + ' hari.'); return; }
 
     running = true;
     const btn = $('btnRun'); btn.disabled = true;
     btn.innerHTML = ''; const sp = document.createElement('span'); sp.className = 'spin';
     btn.append(sp, document.createTextNode('Memindai ' + names.length + ' store'));
     google.script.run
-      .withSuccessHandler(function (r) { finish(); showResult(r); })
+      .withSuccessHandler(function (r) { finish(); showResult(Object.assign({mode: 'RECAP'}, r)); })
       .withFailureHandler(function (e) { finish(); showError(errMsg(e)); })
       .runAutoFindingFromSidebar(payload);
   }
 
+  function runHighlight() {
+    hideMessages();
+    $('banner').hidden = true;
+    const names = Object.keys(selected);
+    if (!validateInputs(names)) return;
+
+    const payload = {
+      year: $('year').value, month: $('month').value, selectedStores: names,
+      startDay: $('startDay').value, endDay: $('endDay').value,
+      targetMode: currentValue('targetMode')
+    };
+
+    running = true;
+    const btn = $('btnRun'); btn.disabled = true;
+    btn.innerHTML = ''; const sp = document.createElement('span'); sp.className = 'spin';
+    btn.append(sp, document.createTextNode('Menyorot ' + names.length + ' store'));
+    google.script.run
+      .withSuccessHandler(function (r) { finish(); showResult(Object.assign({mode: 'FINDING'}, r)); })
+      .withFailureHandler(function (e) { finish(); showError(errMsg(e)); })
+      .runAutoHighlightFromSidebar(payload);
+  }
+
   function finish() {
     running = false;
-    $('btnRun').textContent = 'Tulis finding';
+    $('btnRun').textContent = (activeTab === 'FINDING') ? 'Highlight temuan' : 'Tulis finding';
     updateSummary();
   }
 
   /* ---------- Result ---------- */
   function showResult(r) {
     lastResult = r;
-    const total = (r.region1Added || 0) + (r.region2Added || 0);
-    $('bannerText').textContent = total
-      ? total + ' temuan baru ditulis (' + r.month + ' ' + r.year + ')'
-      : 'Pemindaian selesai, tidak ada temuan baru (' + r.month + ' ' + r.year + ')';
+    if (r.mode === 'FINDING') {
+      const totalCells = r.totalCells || 0;
+      $('bannerText').textContent = totalCells
+        ? totalCells + ' sel temuan di-highlight #ea4335 (' + r.month + ' ' + r.year + ')'
+        : 'Pemindaian selesai, tidak ada temuan untuk di-highlight (' + r.month + ' ' + r.year + ')';
+    } else {
+      const total = (r.region1Added || 0) + (r.region2Added || 0);
+      $('bannerText').textContent = total
+        ? total + ' temuan baru ditulis (' + r.month + ' ' + r.year + ')'
+        : 'Pemindaian selesai, tidak ada temuan baru (' + r.month + ' ' + r.year + ')';
+    }
     $('banner').hidden = false;
     openDialog(r, true);
   }
 
   function openDialog(r, celebrate) {
-    const total = (r.region1Added || 0) + (r.region2Added || 0);
+    const isFinding = (r.mode === 'FINDING');
     const hasWarn = r.missingFiles && r.missingFiles.length;
     const badge = $('dBadge');
-    badge.className = 'badge' + (total === 0 ? ' info' : (hasWarn ? ' note' : ''));
-
-    if (total > 0) {
-      $('dTitle').textContent = total + ' temuan berhasil ditulis';
-    } else {
-      $('dTitle').textContent = 'Tidak ada temuan baru';
-    }
-    const tgt = r.targetSheet === 'AUTO' ? 'Otomatis sesuai STORE HANDLE' : r.targetSheet;
-    $('dSub').textContent = r.month + ' ' + r.year + ' · tanggal ' + r.startDay + (r.startDay === r.endDay ? '' : ' sampai ' + r.endDay) + ' · ' + tgt;
-    $('dScan').textContent = r.processedCount + '/' + r.selectedCount;
-    $('dR1').textContent = '+' + (r.region1Added || 0);
-    $('dR2').textContent = '+' + (r.region2Added || 0);
-
-    const notes = $('dNotes'); notes.innerHTML = '';
-    if (hasWarn) { const d = detailBlock('Perlu diperiksa (' + r.missingFiles.length + ')', r.missingFiles, true); d.className = 'warnbox'; notes.appendChild(d); }
-    if (r.newArrivalNotes && r.newArrivalNotes.length) notes.appendChild(detailBlock('Indikasi barang baru, tidak ditulis sebagai finding (' + r.newArrivalNotes.length + ')', r.newArrivalNotes, false));
-
     const open = $('dOpen');
-    if (current && current.findingFileId) { open.href = 'https://docs.google.com/spreadsheets/d/' + current.findingFileId + '/edit'; open.hidden = false; }
-    else open.hidden = true;
+    const notes = $('dNotes'); notes.innerHTML = '';
 
-    const box = $('confetti'); box.innerHTML = '';
-    if (celebrate && total > 0) confetti(box);
+    if (isFinding) {
+      const totalCells = r.totalCells || 0;
+      badge.className = 'badge' + (totalCells === 0 ? ' info' : (hasWarn ? ' note' : ''));
+      $('dTitle').textContent = totalCells > 0 ? totalCells + ' sel berhasil di-highlight' : 'Tidak ada temuan baru';
+      $('dSub').textContent = r.month + ' ' + r.year + ' · tanggal ' + r.startDay + (r.startDay === r.endDay ? '' : ' sampai ' + r.endDay) + ' · Warna #ea4335';
+
+      $('dStat0').textContent = r.processedCount + '/' + r.selectedCount;
+      $('dStat0Lbl').textContent = 'Store dipindai';
+      $('dStat1').textContent = r.varianceCells || 0;
+      $('dStat1Lbl').textContent = 'Sel Variance';
+      $('dStat2').textContent = r.penyusutanCells || 0;
+      $('dStat2Lbl').textContent = 'Sel Penyusutan';
+
+      if (hasWarn) {
+        const d = detailBlock('Perlu diperiksa (' + r.missingFiles.length + ')', r.missingFiles, true);
+        d.className = 'warnbox';
+        notes.appendChild(d);
+      }
+      if (r.storeDetails && r.storeDetails.length) {
+        notes.appendChild(detailBlock('Rincian per store (' + r.storeDetails.length + ')', r.storeDetails, true));
+      }
+      if (r.newArrivalNotes && r.newArrivalNotes.length) {
+        notes.appendChild(detailBlock('Indikasi barang baru, tidak di-highlight (' + r.newArrivalNotes.length + ')', r.newArrivalNotes, false));
+      }
+
+      open.hidden = true;
+      const box = $('confetti'); box.innerHTML = '';
+      if (celebrate && totalCells > 0) confetti(box);
+    } else {
+      const total = (r.region1Added || 0) + (r.region2Added || 0);
+      badge.className = 'badge' + (total === 0 ? ' info' : (hasWarn ? ' note' : ''));
+      $('dTitle').textContent = total > 0 ? total + ' temuan berhasil ditulis' : 'Tidak ada temuan baru';
+      const tgt = r.targetSheet === 'AUTO' ? 'Otomatis sesuai STORE HANDLE' : r.targetSheet;
+      $('dSub').textContent = r.month + ' ' + r.year + ' · tanggal ' + r.startDay + (r.startDay === r.endDay ? '' : ' sampai ' + r.endDay) + ' · ' + tgt;
+
+      $('dStat0').textContent = r.processedCount + '/' + r.selectedCount;
+      $('dStat0Lbl').textContent = 'Store dipindai';
+      $('dStat1').textContent = '+' + (r.region1Added || 0);
+      $('dStat1Lbl').textContent = 'Ke Region 1';
+      $('dStat2').textContent = '+' + (r.region2Added || 0);
+      $('dStat2Lbl').textContent = 'Ke Region 2';
+
+      if (hasWarn) {
+        const d = detailBlock('Perlu diperiksa (' + r.missingFiles.length + ')', r.missingFiles, true);
+        d.className = 'warnbox';
+        notes.appendChild(d);
+      }
+      if (r.newArrivalNotes && r.newArrivalNotes.length) {
+        notes.appendChild(detailBlock('Indikasi barang baru, tidak ditulis sebagai finding (' + r.newArrivalNotes.length + ')', r.newArrivalNotes, false));
+      }
+
+      if (current && current.findingFileId) {
+        open.href = 'https://docs.google.com/spreadsheets/d/' + current.findingFileId + '/edit';
+        open.hidden = false;
+      } else {
+        open.hidden = true;
+      }
+
+      const box = $('confetti'); box.innerHTML = '';
+      if (celebrate && total > 0) confetti(box);
+    }
+
     $('overlay').hidden = false;
     $('dClose').focus();
   }
