@@ -144,7 +144,7 @@ function getAppOptions(year, month) {
 
 /**
  * ============================================================================
- * 1A. AUTO RECAP (LOGIC LAMA - TIDAK DIUBAH)
+ * 1A. AUTO RECAP (TULIS KE FILE FINDING)
  * ============================================================================
  */
 function runAutoFindingFromSidebar(payload) {
@@ -285,7 +285,6 @@ function executeAutoHighlight(year, month, startDay, endDay, targetStores, targe
     throw new Error('Folder Data Analysis untuk ' + monthLabel_(month) + ' ' + year + ' tidak ditemukan. Periksa struktur folder Tahun > Bulan.');
   }
 
-  // Tidak membutuhkan file Finding; regionMap opsional hanya jika file Finding tersedia
   let regionMap = {};
   try {
     const findingInfo = findMonthlyFindingFile_(year, month);
@@ -759,7 +758,7 @@ function openStoreSpreadsheet_(fileInfo) {
 
 /**
  * ============================================================================
- * 3. RULE ENGINE
+ * 3. RULE ENGINE (SAMA UNTUK AUTO RECAP & AUTO FINDING)
  * ============================================================================
  */
 function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode) {
@@ -910,8 +909,9 @@ function isVarianceAnomaly_(category, itemUpper, qty, lamp) {
       return false;
 
     case "CEMILAN":
-      if (itemUpper === "SINGKONG") return qty >= 87.5;
-      if (itemUpper === "KENTANG GORENG") return qty >= 200;
+      // Berlaku positif & negatif (87.5 ke atas atau -87.5 ke bawah; 200 ke atas atau -200 ke bawah)
+      if (itemUpper === "SINGKONG") return absQty >= 87.5;
+      if (itemUpper === "KENTANG GORENG") return absQty >= 200;
       return (qty !== 0) && isLampRed;
 
     case "NEW PRODUCT DEVELOPMENT":
@@ -978,6 +978,8 @@ function resolveDropdownItem_(rawItem, findingSheet, category, dropdownInfo) {
   const cleanRaw = String(rawItem || "").trim();
   if (!cleanRaw) return "";
 
+  const itemUpper = normalizeKey_(cleanRaw);
+  const isGramCemilan = (category === "CEMILAN" && (itemUpper === "SINGKONG" || itemUpper === "KENTANG GORENG"));
   const candidates = [];
 
   if (findingSheet === "PENYUSUTAN") {
@@ -993,7 +995,17 @@ function resolveDropdownItem_(rawItem, findingSheet, category, dropdownInfo) {
       candidates.push(cleanRaw + " Potong");
       candidates.push(cleanRaw + " (Utuh)");
       candidates.push(cleanRaw);
+    } else if (category === "CEMILAN") {
+      // Cemilan: semua item pakai (Pcs), kecuali Singkong & Kentang Goreng pakai (Gram)
+      if (isGramCemilan) {
+        candidates.push(cleanRaw + " (Gram)");
+        candidates.push(cleanRaw);
+      } else {
+        candidates.push(cleanRaw + " (Pcs)");
+        candidates.push(cleanRaw);
+      }
     } else {
+      // NEW PRODUCT DEVELOPMENT
       candidates.push(cleanRaw);
       candidates.push(cleanRaw + " (Pack)");
       candidates.push(cleanRaw + " (Pcs)");
@@ -1018,7 +1030,12 @@ function resolveDropdownItem_(rawItem, findingSheet, category, dropdownInfo) {
   }
 
   const baseKey = normalizeKey_(cleanRaw);
-  const preferredSuffix = (findingSheet === "PENYUSUTAN") ? "UTUH" : "POTONG";
+  let preferredSuffix = "POTONG";
+  if (findingSheet === "PENYUSUTAN") {
+    preferredSuffix = "UTUH";
+  } else if (category === "CEMILAN") {
+    preferredSuffix = isGramCemilan ? "GRAM" : "PCS";
+  }
 
   const partialMatches = dropdownInfo.list.filter(function(opt) {
     const optKey = normalizeKey_(opt);
