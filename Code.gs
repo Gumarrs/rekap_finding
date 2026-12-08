@@ -7,7 +7,15 @@
  * - Jalankan setupCheck() sekali dari editor untuk memeriksa akses folder.
  * - Untuk file XLSX, aktifkan Advanced Google Service: Drive API.
  *
- * Perubahan versi ini (aturan Penyusutan & Variance - Usage TIDAK diubah):
+ * Perubahan terbaru:
+ * - Nama store diambil dari nama file dengan membuang awalan "DATA ANALYSIS" serta token
+ *   tahun/bulan di awal/akhir nama (mis. "DATA ANALYSIS - 2026 - DESEMBER - CIKARANG").
+ * - Pencocokan store ke STORE HANDLE kini PERSIS (CIKARANG != MEGA CIKARANG,
+ *   KARAWANG != KOSAMBI KARAWANG). Tidak ada lagi pencocokan per-kata.
+ * - Status baris baru: NOT CLEAR.
+ * - Baris baru diurutkan per tanggal data (lalu store) sebelum ditulis.
+ *
+ * Perubahan versi sebelumnya (aturan Penyusutan & Variance - Usage TIDAK diubah):
  * - Daftar store di dropdown kini berasal dari file "DATA ANALYSIS - <STORE>" yang
  *   benar-benar ada di folder Tahun > Bulan, lalu dicocokkan dengan STORE HANDLE untuk region.
  * - Pencocokan folder bulan & file Finding memakai token nama bulan (lebih akurat).
@@ -112,7 +120,7 @@ function getAppOptions(year, month) {
   });
   base.unmatchedHandle = built.unmatchedHandle;
   if (!base.stores.length) {
-    base.warning = "Tidak ada file berawalan '" + AUTO_FINDING_CFG.FILE_PREFIX.trim() + "' di folder " + monthLabel_(selectedMonth) + ' ' + selectedYear + '.';
+    base.warning = "Tidak ada file berawalan '" + AUTO_FINDING_CFG.FILE_PREFIX.trim() + "' (nama store boleh diselingi tahun/bulan) di folder " + monthLabel_(selectedMonth) + ' ' + selectedYear + '.';
   }
   return base;
 }
@@ -188,7 +196,7 @@ function executeAutoFinding(year, month, startDay, endDay, targetStores, targetM
         const uniqueKey = [f.dataDate,storeName,normalizeKey_(f.findingSheet),normalizeKey_(f.klasifikasi),normalizeKey_(resolvedItem)].join('|');
         if (existingKeys[targetRegion][uniqueKey]) return;
         existingKeys[targetRegion][uniqueKey] = true;
-        newRows[targetRegion].push([f.dataDate,confirmDay,dueDay,storeName,f.klasifikasi,f.findingSheet,resolvedItem,'ON PROGRESS','','']);
+        newRows[targetRegion].push([f.dataDate,confirmDay,dueDay,storeName,f.klasifikasi,f.findingSheet,resolvedItem,'NOT CLEAR','','']);
       });
     } catch (err) {
       warnings.push(storeName + ' (error: ' + err.message + ')');
@@ -197,8 +205,8 @@ function executeAutoFinding(year, month, startDay, endDay, targetStores, targetM
     }
   });
 
-  appendRowsAfterLastData_(sheetR1, newRows['REGION 1']);
-  appendRowsAfterLastData_(sheetR2, newRows['REGION 2']);
+  appendRowsAfterLastData_(sheetR1, sortRowsByDate_(newRows['REGION 1']));
+  appendRowsAfterLastData_(sheetR2, sortRowsByDate_(newRows['REGION 2']));
   SpreadsheetApp.flush();
   return {year:year, month:monthLabel_(month), findingFileName:findingInfo.name, targetSheet:targetSheet,
     processedCount:scannedCount, selectedCount:storesToProcess.length, startDay:startDay, endDay:endDay,
@@ -324,18 +332,43 @@ function findMonthlyFindingFile_(year, month) {
 }
 
 /**
- * Ambil nama store dari nama file "DATA ANALYSIS - NAMA STORE" (ekstensi dibuang).
- * Mengembalikan null bila nama file tidak berawalan DATA ANALYSIS.
+ * Ambil nama store dari nama file.
+ * Syarat: nama file diawali "DATA ANALYSIS". Setelah itu token tahun (20xx) dan nama bulan
+ * yang berada di AWAL atau AKHIR nama dibuang; sisanya adalah nama store.
+ * Contoh:
+ *   "DATA ANALYSIS - CIKARANG"                       -> "CIKARANG"
+ *   "DATA ANALYSIS - 2026 - DESEMBER - MEGA CIKARANG" -> "MEGA CIKARANG"
+ *   "DATA ANALYSIS - KOSAMBI KARAWANG - DES 2026"     -> "KOSAMBI KARAWANG"
+ * Mengembalikan null bila nama file tidak berawalan DATA ANALYSIS atau nama store kosong.
  */
 function extractStoreName_(fileName) {
   const base = String(fileName || '').replace(/\.(xlsx?|xlsm)$/i,'').trim();
-  const m = base.match(/^DATA\s*ANALYSIS\s*[-\u2013\u2014:]?\s*(.+)$/i);
-  return m ? m[1].trim() : null;
+  if (!/^DATA\s*ANALYSIS(?![A-Za-z0-9])/i.test(base)) return null;
+  const rest = base.replace(/^DATA\s*ANALYSIS/i,'');
+  const tokens = rest.split(/[\s\-\u2013\u2014:_]+/).filter(Boolean);
+
+  const monthTokens = {};
+  MONTHS.forEach(function(m) {
+    m.aliases.forEach(function(a) { monthTokens[normalizeKey_(a)] = true; });
+  });
+  const isNoise = function(t) {
+    const k = normalizeKey_(t);
+    return /^20\d{2}$/.test(k) || !!monthTokens[k];
+  };
+
+  while (tokens.length && isNoise(tokens[0])) tokens.shift();
+  while (tokens.length && isNoise(tokens[tokens.length - 1])) tokens.pop();
+  const name = tokens.join(' ').trim();
+  return name || null;
 }
 
 /**
  * Bangun daftar store dari file yang ADA di folder bulan, lalu cocokkan dengan STORE HANDLE
- * untuk mendapatkan region. Pencocokan: persis dulu, lalu per-kata (hanya jika unik).
+ * untuk mendapatkan region.
+ * Pencocokan hanya PERSIS (setelah normalisasi huruf besar & simbol). Sengaja tidak ada
+ * pencocokan per-kata, supaya "CIKARANG" tidak tertukar dengan "MEGA CIKARANG" dan
+ * "KARAWANG" tidak tertukar dengan "KOSAMBI KARAWANG". Store yang tidak persis ada di
+ * STORE HANDLE tampil sebagai belum cocok (region kosong) dan butuh sheet tujuan manual.
  */
 function buildStoreEntries_(monthFolder, regionMap) {
   const byKey = {};
@@ -361,18 +394,8 @@ function buildStoreEntries_(monthFolder, regionMap) {
   const matchOf = {};
   const keys = Object.keys(byKey);
 
-  // Pass 1: cocok persis
   keys.forEach(function(k) {
     if (handleByKey[k]) { matchOf[k] = handleByKey[k]; claimed[k] = true; }
-  });
-  // Pass 2: cocok per-kata, hanya jika kandidat unik & belum dipakai
-  keys.forEach(function(k) {
-    if (matchOf[k]) return;
-    const cands = Object.keys(handleByKey).filter(function(hk) {
-      if (claimed[hk]) return false;
-      return (' ' + k + ' ').indexOf(' ' + hk + ' ') > -1 || (' ' + hk + ' ').indexOf(' ' + k + ' ') > -1;
-    });
-    if (cands.length === 1) { matchOf[k] = handleByKey[cands[0]]; claimed[cands[0]] = true; }
   });
 
   const entries = keys.map(function(k) {
@@ -739,6 +762,25 @@ function findLastFilledDataRow_(sheet) {
     }
   }
   return 1;
+}
+
+/**
+ * Urutkan baris baru: tanggal data (kolom A) naik, lalu store, lalu klasifikasi/finding sheet.
+ * Urutan item dalam kelompok yang sama mengikuti urutan baca di sheet (stabil lewat index).
+ */
+function sortRowsByDate_(rows) {
+  return rows.map(function(r, i) { return {r:r, i:i}; })
+    .sort(function(a, b) {
+      const da = Number(a.r[0]), db = Number(b.r[0]);
+      if (da !== db) return da - db;
+      const sa = String(a.r[3]), sb = String(b.r[3]);
+      if (sa !== sb) return sa < sb ? -1 : 1;
+      const ka = String(a.r[4]) + '|' + String(a.r[5]);
+      const kb = String(b.r[4]) + '|' + String(b.r[5]);
+      if (ka !== kb) return ka < kb ? -1 : 1;
+      return a.i - b.i;
+    })
+    .map(function(x) { return x.r; });
 }
 
 function appendRowsAfterLastData_(sheet, rows) {
