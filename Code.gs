@@ -8,8 +8,9 @@
  * - Untuk file XLSX, aktifkan Advanced Google Service: Drive API.
  *
  * Perubahan terbaru:
- * - Nama store diambil dari nama file dengan membuang awalan "DATA ANALYSIS" serta token
- *   tahun/bulan di awal/akhir nama (mis. "DATA ANALYSIS - 2026 - DESEMBER - CIKARANG").
+ * - Semua file spreadsheet di folder Tahun > Bulan dibaca sebagai file store (tanpa syarat
+ *   awalan "DATA ANALYSIS"). Nama store = nama file dikurangi token pembungkus (DATA, ANALYSIS,
+ *   tahun, bulan) di awal/akhir nama.
  * - Pencocokan store ke STORE HANDLE kini PERSIS (CIKARANG != MEGA CIKARANG,
  *   KARAWANG != KOSAMBI KARAWANG). Tidak ada lagi pencocokan per-kata.
  * - Status baris baru: NOT CLEAR.
@@ -24,7 +25,7 @@
 const AUTO_FINDING_CFG = {
   DATA_ANALYSIS_ROOT_ID: '1d6SIwk4rwlt5YeaQO-AVJEeni0y6Z3YB',
   FINDING_ROOT_ID: '1nSNdRVzE58lvDUgxU0iDFVWhW3DaUI-v',
-  FILE_PREFIX: 'DATA ANALYSIS - ',
+  FILE_PREFIX: 'DATA ANALYSIS - ', // tidak lagi dipakai untuk menyaring file
   DUE_DATE_OFFSET_DAYS: 2,
   TIMEZONE: Session.getScriptTimeZone() || 'Asia/Jakarta'
 };
@@ -106,22 +107,35 @@ function getAppOptions(year, month) {
   base.findingFileName = findingInfo.name;
   base.findingFileId = findingInfo.id;
 
-  const sourceMonthFolder = findMonthFolder_(AUTO_FINDING_CFG.DATA_ANALYSIS_ROOT_ID, selectedYear, selectedMonth);
-  if (!sourceMonthFolder) {
+  const sourceMonthFolders = findMonthFolders_(AUTO_FINDING_CFG.DATA_ANALYSIS_ROOT_ID, selectedYear, selectedMonth);
+  if (!sourceMonthFolders.length) {
     base.warning = 'Folder Data Analysis untuk ' + monthLabel_(selectedMonth) + ' ' + selectedYear + ' belum ditemukan (struktur: Tahun > Bulan).';
     return base;
   }
 
   const findingSs = SpreadsheetApp.openById(findingInfo.id);
   const regionMap = buildStoreRegionMap_(findingSs);
-  const built = buildStoreEntries_(sourceMonthFolder, regionMap);
+  const built = buildStoreEntries_(sourceMonthFolders, regionMap);
   base.stores = built.entries.map(function(e) {
     return {name:e.name, region:e.region, fileName:e.fileName, matched:e.matched};
   });
   base.unmatchedHandle = built.unmatchedHandle;
   if (!base.stores.length) {
-    base.warning = "Tidak ada file berawalan '" + AUTO_FINDING_CFG.FILE_PREFIX.trim() + "' (nama store boleh diselingi tahun/bulan) di folder " + monthLabel_(selectedMonth) + ' ' + selectedYear + '.';
+    base.warning = 'Tidak ada file spreadsheet di folder ' + monthLabel_(selectedMonth) + ' ' + selectedYear + '.';
   }
+  try {
+    const info = describeMonthFolders_(sourceMonthFolders);
+    if (info.folderNames.length > 1) {
+      base.warning = (base.warning ? base.warning + ' ' : '') + info.folderNames.length +
+        ' folder cocok bulan ini dan semuanya dibaca: ' + info.folderNames.join('; ') + '.';
+    }
+    const skipped = info.skipped;
+    if (skipped.length) {
+      base.warning = (base.warning ? base.warning + ' ' : '') + skipped.length +
+        ' item di folder bulan ini tidak terbaca sebagai file store: ' +
+        skipped.slice(0, 8).join('; ') + (skipped.length > 8 ? '; ...' : '') + '.';
+    }
+  } catch (e) {}
   return base;
 }
 
@@ -147,14 +161,14 @@ function runAutoFindingFromSidebar(payload) {
 }
 
 function executeAutoFinding(year, month, startDay, endDay, targetStores, targetMode, targetSheet) {
-  const sourceMonthFolder = findMonthFolder_(AUTO_FINDING_CFG.DATA_ANALYSIS_ROOT_ID, year, month);
-  if (!sourceMonthFolder) throw new Error('Folder Data Analysis untuk ' + monthLabel_(month) + ' ' + year + ' tidak ditemukan. Periksa struktur folder Tahun > Bulan.');
+  const sourceMonthFolders = findMonthFolders_(AUTO_FINDING_CFG.DATA_ANALYSIS_ROOT_ID, year, month);
+  if (!sourceMonthFolders.length) throw new Error('Folder Data Analysis untuk ' + monthLabel_(month) + ' ' + year + ' tidak ditemukan. Periksa struktur folder Tahun > Bulan.');
   const findingInfo = findMonthlyFindingFile_(year, month);
   if (!findingInfo) throw new Error('File Finding bulanan ' + monthLabel_(month) + ' ' + year + ' tidak ditemukan di folder Finding/' + year + '.');
 
   const masterSs = SpreadsheetApp.openById(findingInfo.id);
   const fullRegionMap = buildStoreRegionMap_(masterSs);
-  const built = buildStoreEntries_(sourceMonthFolder, fullRegionMap);
+  const built = buildStoreEntries_(sourceMonthFolders, fullRegionMap);
   const entryByName = {};
   built.entries.forEach(function(e) { entryByName[e.name] = e; });
 
@@ -254,14 +268,53 @@ function findChildFolderByName_(parent, name) {
   while (it.hasNext()) { const f = it.next(); if (normalizeFolderName_(f.getName()) === target) return f; }
   return null;
 }
-function findMonthFolder_(rootId, year, month) {
+/**
+ * Semua folder bulan yang cocok di dalam folder tahun (bisa lebih dari satu, mis. "Desember"
+ * dan "Desember L&D"). Semuanya dibaca, bukan hanya yang pertama ketemu.
+ */
+function findMonthFolders_(rootId, year, month) {
+  const out = [];
   const root = DriveApp.getFolderById(rootId);
   const yearFolder = findChildFolderByName_(root, year);
-  if (!yearFolder) return null;
+  if (!yearFolder) return out;
   const it = yearFolder.getFolders();
-  while (it.hasNext()) { const f = it.next(); if (folderMatchesMonth_(f.getName(), month)) return f; }
-  return null;
+  while (it.hasNext()) { const f = it.next(); if (folderMatchesMonth_(f.getName(), month)) out.push(f); }
+  return out;
 }
+
+/**
+ * Kumpulkan file dari folder bulan beserta subfolder di dalamnya (maksimal 2 tingkat),
+ * tanpa duplikat ID file.
+ */
+function collectFilesDeep_(folder, depth, files, seen, others, folderNames) {
+  const fit = folder.getFiles();
+  while (fit.hasNext()) {
+    const f = fit.next(); const id = f.getId();
+    if (seen[id]) continue; seen[id] = true;
+    const mt = f.getMimeType();
+    const isSheet = mt===MimeType.GOOGLE_SHEETS || mt===MimeType.MICROSOFT_EXCEL ||
+      mt==='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' || mt==='application/vnd.ms-excel';
+    if (isSheet) files.push(f);
+    else others.push(f.getName() + ' [' + mt.replace('application/vnd.google-apps.','gdrive:') + ']');
+  }
+  if (depth <= 0) return;
+  const dit = folder.getFolders();
+  while (dit.hasNext()) {
+    const sub = dit.next();
+    folderNames.push(folder.getName() + '/' + sub.getName());
+    collectFilesDeep_(sub, depth - 1, files, seen, others, folderNames);
+  }
+}
+
+function readMonthFolders_(monthFolders) {
+  const files = [], seen = {}, others = [], folderNames = [];
+  monthFolders.forEach(function(mf) {
+    folderNames.push(mf.getName());
+    collectFilesDeep_(mf, 2, files, seen, others, folderNames);
+  });
+  return {files:files, skipped:others, folderNames:folderNames};
+}
+
 function getSpreadsheetFilesInFolder_(folder) {
   const out=[]; const it=folder.getFiles();
   while(it.hasNext()) { const f=it.next(); const mt=f.getMimeType();
@@ -332,28 +385,38 @@ function findMonthlyFindingFile_(year, month) {
 }
 
 /**
- * Ambil nama store dari nama file.
- * Syarat: nama file diawali "DATA ANALYSIS". Setelah itu token tahun (20xx) dan nama bulan
- * yang berada di AWAL atau AKHIR nama dibuang; sisanya adalah nama store.
+ * Ambil nama store dari nama file. Folder bulan sudah menjadi filter periode, jadi nama file
+ * TIDAK perlu berawalan "DATA ANALYSIS". Token "pembungkus" yang dibuang dari AWAL/AKHIR nama:
+ *   DATA, ANALYSIS, ANALISIS, ANALISA, COPY, OF, SALINAN, DARI, tahun (20xx), nama bulan,
+ *   dan gabungan bulan+tahun (mis. DESEMBER2026).
+ * Token yang dipakai nama store di STORE HANDLE (protectedTokens) tidak pernah dibuang.
  * Contoh:
- *   "DATA ANALYSIS - CIKARANG"                       -> "CIKARANG"
- *   "DATA ANALYSIS - 2026 - DESEMBER - MEGA CIKARANG" -> "MEGA CIKARANG"
- *   "DATA ANALYSIS - KOSAMBI KARAWANG - DES 2026"     -> "KOSAMBI KARAWANG"
- * Mengembalikan null bila nama file tidak berawalan DATA ANALYSIS atau nama store kosong.
+ *   "12. DATA ANALYSIS 2026 DESEMBER HARAPAN INDAH"    -> "HARAPAN INDAH"
+ *   "DATA ANALYSIS - CIKARANG"                        -> "CIKARANG"
+ *   "DATA ANALYSIS - 2026 - DESEMBER - MEGA CIKARANG"  -> "MEGA CIKARANG"
+ *   "BALARAJA"                                         -> "BALARAJA"
+ *   "Desember 2026 - Kosambi Karawang - Data Analysis" -> "Kosambi Karawang"
+ * Mengembalikan null bila setelah dibersihkan tidak ada nama store tersisa.
  */
-function extractStoreName_(fileName) {
-  const base = String(fileName || '').replace(/\.(xlsx?|xlsm)$/i,'').trim();
-  if (!/^DATA\s*ANALYSIS(?![A-Za-z0-9])/i.test(base)) return null;
-  const rest = base.replace(/^DATA\s*ANALYSIS/i,'');
-  const tokens = rest.split(/[\s\-\u2013\u2014:_]+/).filter(Boolean);
+function extractStoreName_(fileName, protectedTokens) {
+  protectedTokens = protectedTokens || {};
+  // buang nomor urut di depan nama file, contoh "12. DATA ANALYSIS ..." atau "3) ..."
+  const base = String(fileName || '').replace(/\.(xlsx?|xlsm)$/i,'').trim().replace(/^\d{1,3}\s*[.)]\s*/, '');
+  const tokens = base.split(/[\s\-\u2013\u2014:_]+/).filter(Boolean);
 
   const monthTokens = {};
   MONTHS.forEach(function(m) {
     m.aliases.forEach(function(a) { monthTokens[normalizeKey_(a)] = true; });
   });
+  const wrapperWords = {DATA:1, ANALYSIS:1, ANALISIS:1, ANALISA:1, COPY:1, OF:1, SALINAN:1, DARI:1};
+
   const isNoise = function(t) {
     const k = normalizeKey_(t);
-    return /^20\d{2}$/.test(k) || !!monthTokens[k];
+    if (!k) return true;
+    if (protectedTokens[k]) return false;
+    if (/^20\d{2}$/.test(k) || monthTokens[k] || wrapperWords[k]) return true;
+    const glued = k.match(/^([A-Z]+)(20\d{2})$/); // contoh: DESEMBER2026
+    return !!(glued && monthTokens[glued[1]]);
   };
 
   while (tokens.length && isNoise(tokens[0])) tokens.shift();
@@ -362,52 +425,72 @@ function extractStoreName_(fileName) {
   return name || null;
 }
 
+/** Kunci tanpa spasi: "JATI ASIH" == "JATIASIH", "PULO GEBANG" == "PULOGEBANG". */
+function compactKey_(name) {
+  return normalizeKey_(name).replace(/ /g, '');
+}
+
 /**
- * Bangun daftar store dari file yang ADA di folder bulan, lalu cocokkan dengan STORE HANDLE
- * untuk mendapatkan region.
- * Pencocokan hanya PERSIS (setelah normalisasi huruf besar & simbol). Sengaja tidak ada
- * pencocokan per-kata, supaya "CIKARANG" tidak tertukar dengan "MEGA CIKARANG" dan
- * "KARAWANG" tidak tertukar dengan "KOSAMBI KARAWANG". Store yang tidak persis ada di
- * STORE HANDLE tampil sebagai belum cocok (region kosong) dan butuh sheet tujuan manual.
+ * Kunci kata terurut: "KOSAMBI KARAWANG" == "KARAWANG KOSAMBI" (kata sama, urutan beda),
+ * tetapi "CIKARANG" != "MEGA CIKARANG" (jumlah kata beda).
  */
-function buildStoreEntries_(monthFolder, regionMap) {
+function storeMatchKey_(name) {
+  return normalizeKey_(name).split(' ').filter(Boolean).sort().join(' ');
+}
+
+/**
+ * Bangun daftar store dari SEMUA file spreadsheet di folder bulan, lalu cocokkan dengan
+ * STORE HANDLE untuk mendapatkan region.
+ * Pencocokan PERSIS, dengan dua toleransi yang aman: (1) spasi diabaikan, (2) urutan kata
+ * diabaikan. Tidak ada pencocokan sebagian, supaya "CIKARANG" tidak tertukar dengan
+ * "MEGA CIKARANG" / "DELTAMAS CIKARANG", dan "KARAWANG" tidak tertukar dengan
+ * "KARAWANG KOSAMBI". Store yang tidak ada di STORE HANDLE tampil sebagai belum cocok
+ * (region kosong) dan butuh sheet tujuan manual.
+ */
+function buildStoreEntries_(monthFolders, regionMap) {
+  const handleByCompact = {}, handleByTokens = {}, protectedTokens = {};
+  Object.keys(regionMap).forEach(function(n) {
+    const h = {name:n, region:regionMap[n]};
+    handleByCompact[compactKey_(n)] = h;
+    handleByTokens[storeMatchKey_(n)] = h;
+    normalizeKey_(n).split(' ').forEach(function(t) { if (t) protectedTokens[t] = true; });
+  });
+
   const byKey = {};
-  getSpreadsheetFilesInFolder_(monthFolder).forEach(function(f) {
-    const raw = extractStoreName_(f.getName());
+  readMonthFolders_(monthFolders).files.forEach(function(f) {
+    const raw = extractStoreName_(f.getName(), protectedTokens);
     if (!raw) return;
-    const key = normalizeKey_(raw);
-    if (!key) return;
+    const compact = compactKey_(raw);
+    if (!compact) return;
+    const h = handleByCompact[compact] || handleByTokens[storeMatchKey_(raw)] || null;
+    const key = h ? 'H:' + h.name : 'F:' + compact;
     const isGs = (f.getMimeType() === MimeType.GOOGLE_SHEETS);
     if (byKey[key] && (byKey[key].info.isGoogleSheet || !isGs)) return; // utamakan Google Sheets
     byKey[key] = {
-      key:key, label:raw.toUpperCase(),
+      h:h, label:raw.toUpperCase(),
       info:{id:f.getId(), name:f.getName(), mimeType:f.getMimeType(), isGoogleSheet:isGs}
     };
   });
 
-  const handleByKey = {};
-  Object.keys(regionMap).forEach(function(n) {
-    handleByKey[normalizeKey_(n)] = {name:n, region:regionMap[n]};
-  });
-
   const claimed = {};
-  const matchOf = {};
-  const keys = Object.keys(byKey);
-
-  keys.forEach(function(k) {
-    if (handleByKey[k]) { matchOf[k] = handleByKey[k]; claimed[k] = true; }
-  });
-
-  const entries = keys.map(function(k) {
-    const e = byKey[k]; const h = matchOf[k];
+  const entries = Object.keys(byKey).map(function(k) {
+    const e = byKey[k]; const h = e.h;
+    if (h) claimed[h.name] = true;
     return {name: h ? h.name : e.label, region: h ? h.region : '', matched: !!h,
       fileName: e.info.name, info: e.info};
   }).sort(function(a, b) { return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0); });
 
-  const unmatchedHandle = Object.keys(handleByKey).filter(function(hk) { return !claimed[hk]; })
-    .map(function(hk) { return handleByKey[hk].name; }).sort();
-
+  const unmatchedHandle = Object.keys(regionMap).filter(function(n) { return !claimed[n]; }).sort();
   return {entries: entries, unmatchedHandle: unmatchedHandle};
+}
+
+/**
+ * Diagnostik folder bulan: folder/subfolder yang dibaca dan item yang BUKAN spreadsheet
+ * yang dikenali (mis. shortcut, PDF), supaya terlihat kenapa suatu store tidak muncul.
+ */
+function describeMonthFolders_(monthFolders) {
+  const r = readMonthFolders_(monthFolders);
+  return {folderNames:r.folderNames, skipped:r.skipped};
 }
 
 function openStoreSpreadsheet_(fileInfo) {
