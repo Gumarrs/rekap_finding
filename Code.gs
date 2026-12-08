@@ -987,7 +987,11 @@ function resolveDropdownItem_(rawItem, findingSheet, category, dropdownInfo) {
     candidates.push(cleanRaw);
     candidates.push(cleanRaw + " (Potong)");
   } else if (findingSheet === "ANALYSIS - USAGE") {
-    if (category === "BUAH POTONG" || category === "BUAH FROZEN") {
+    if (itemUpper === "PISANG") {
+      candidates.push(cleanRaw + " (Utuh)");
+      candidates.push(cleanRaw + " (Potong)");
+      candidates.push(cleanRaw);
+    } else if (category === "BUAH POTONG" || category === "BUAH FROZEN") {
       candidates.push(cleanRaw + " (Potong)");
       candidates.push(cleanRaw);
     } else if (category === "BUAH PERAS") {
@@ -996,7 +1000,6 @@ function resolveDropdownItem_(rawItem, findingSheet, category, dropdownInfo) {
       candidates.push(cleanRaw + " (Utuh)");
       candidates.push(cleanRaw);
     } else if (category === "CEMILAN") {
-      // Cemilan: semua item pakai (Pcs), kecuali Singkong & Kentang Goreng pakai (Gram)
       if (isGramCemilan) {
         candidates.push(cleanRaw + " (Gram)");
         candidates.push(cleanRaw);
@@ -1004,15 +1007,33 @@ function resolveDropdownItem_(rawItem, findingSheet, category, dropdownInfo) {
         candidates.push(cleanRaw + " (Pcs)");
         candidates.push(cleanRaw);
       }
+    } else if (category === "NEW PRODUCT DEVELOPMENT") {
+      if (itemUpper === "BAKMIE" || itemUpper === "BAKSO" || itemUpper === "TAHU WALIK") {
+        candidates.push(cleanRaw + " (Pcs)");
+        candidates.push(cleanRaw);
+      } else if (itemUpper === "DAGING KELAPA") {
+        candidates.push(cleanRaw + " (Kg)");
+        candidates.push(cleanRaw);
+      } else if (itemUpper === "KURMA") {
+        candidates.push(cleanRaw + " (Gram)");
+        candidates.push(cleanRaw);
+      } else {
+        candidates.push(cleanRaw);
+        candidates.push(cleanRaw + " (Pack)");
+        candidates.push(cleanRaw + " (Pcs)");
+        candidates.push(cleanRaw + " (Gram)");
+        candidates.push(cleanRaw + " (Ml)");
+        candidates.push(cleanRaw + " (Kg)");
+        candidates.push(cleanRaw + " (Potong)");
+      }
     } else {
-      // NEW PRODUCT DEVELOPMENT
       candidates.push(cleanRaw);
-      candidates.push(cleanRaw + " (Pack)");
       candidates.push(cleanRaw + " (Pcs)");
       candidates.push(cleanRaw + " (Gram)");
-      candidates.push(cleanRaw + " (Ml)");
       candidates.push(cleanRaw + " (Kg)");
+      candidates.push(cleanRaw + " (Ml)");
       candidates.push(cleanRaw + " (Potong)");
+      candidates.push(cleanRaw + " (Utuh)");
     }
   } else {
     candidates.push(cleanRaw);
@@ -1031,10 +1052,18 @@ function resolveDropdownItem_(rawItem, findingSheet, category, dropdownInfo) {
 
   const baseKey = normalizeKey_(cleanRaw);
   let preferredSuffix = "POTONG";
-  if (findingSheet === "PENYUSUTAN") {
+  if (findingSheet === "PENYUSUTAN" || itemUpper === "PISANG") {
     preferredSuffix = "UTUH";
   } else if (category === "CEMILAN") {
     preferredSuffix = isGramCemilan ? "GRAM" : "PCS";
+  } else if (category === "NEW PRODUCT DEVELOPMENT") {
+    if (itemUpper === "BAKMIE" || itemUpper === "BAKSO" || itemUpper === "TAHU WALIK") {
+      preferredSuffix = "PCS";
+    } else if (itemUpper === "DAGING KELAPA") {
+      preferredSuffix = "KG";
+    } else if (itemUpper === "KURMA") {
+      preferredSuffix = "GRAM";
+    }
   }
 
   const partialMatches = dropdownInfo.list.filter(function(opt) {
