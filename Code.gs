@@ -7,14 +7,19 @@
  * - Jalankan setupCheck() sekali dari editor untuk memeriksa akses folder.
  * - Untuk file XLSX, aktifkan Advanced Google Service: Drive API.
  *
- * Perubahan terbaru (aturan temuan & urutan tulis):
+ * Perubahan terbaru (urutan tulis per store):
+ * - Baris baru ditulis PER STORE: semua baris store pertama selesai dulu, baru store berikutnya.
+ *   Urutan store mengikuti urutan pemindaian (urutan store dipilih di sidebar).
+ *   Di dalam tiap store: Variance dulu (urut tanggal), baru Penyusutan (urut tanggal).
+ *
+ * Perubahan sebelumnya (aturan temuan & urutan tulis):
  * - Penyusutan: temuan jika QTY > 0 (lampu tidak perlu), ATAU |Persentase| > 6 DAN lampu merah.
  *   Pengecualian tidak direkap: lampu merah + |%| = 100. Barang baru datang tetap hanya catatan.
  *   Persentase dibaca dari tampilan sel, jadi "6%" dan angka 6 sama-sama dibaca 6.
  * - Variance: Buah Potong/Frozen |Qty|>2 atau (|Qty|>=1 & merah); Buah Peras |Qty|>0.5 atau
  *   (|Qty|>=0.5 & merah); Cemilan Qty<>0 & merah, kecuali Singkong Qty>=87.5 dan Kentang Goreng
  *   Qty>=200 (tanpa lampu); NPD Kurma/Air Kelapa/Daging Kelapa: ambang ATAU merah.
- * - Mode BOTH: semua baris Variance ditulis dulu (urut tanggal, store), baru semua Penyusutan.
+ * - Mode BOTH: baris Variance ditulis dulu, baru Penyusutan (kini berlaku di dalam tiap store).
  *
  * Perubahan sebelumnya:
  * - Semua file spreadsheet di folder Tahun > Bulan dibaca sebagai file store (tanpa syarat
@@ -23,7 +28,6 @@
  * - Pencocokan store ke STORE HANDLE kini PERSIS (CIKARANG != MEGA CIKARANG,
  *   KARAWANG != KOSAMBI KARAWANG). Tidak ada lagi pencocokan per-kata.
  * - Status baris baru: NOT CLEAR.
- * - Baris baru diurutkan per tanggal data (lalu store) sebelum ditulis.
  *
  * Perubahan versi sebelumnya (aturan Penyusutan & Variance - Usage TIDAK diubah):
  * - Daftar store di dropdown kini berasal dari file "DATA ANALYSIS - <STORE>" yang
@@ -243,7 +247,8 @@ function executeAutoFinding(year, month, startDay, endDay, targetStores, targetM
 
   [['REGION 1', sheetR1], ['REGION 2', sheetR2]].forEach(function(p) {
     try {
-      appendRowsAfterLastData_(p[1], sortRowsByDate_(newRows[p[0]]));
+      // Tulis per store: store pertama selesai dulu, baru store berikutnya
+      appendRowsAfterLastData_(p[1], sortRowsByDate_(newRows[p[0]], storesToProcess));
     } catch (err) {
       warnings.push('Gagal menulis ke ' + p[0] + ': ' + err.message);
       newRows[p[0]] = [];
@@ -899,20 +904,30 @@ function findLastFilledDataRow_(sheet) {
 }
 
 /**
- * Urutkan baris baru. Kelompok: Variance (ANALYSIS - USAGE) lebih dulu, baru Penyusutan.
- * Di dalam tiap kelompok: tanggal data (kolom A) naik, lalu store (kolom D), lalu urutan baca
- * di sheet (stabil lewat index). Pada mode satu jenis saja, hanya ada satu kelompok.
+ * Urutkan baris baru PER STORE: semua baris store pertama selesai dulu, baru store berikutnya.
+ * Urutan store mengikuti storeOrder (urutan pemindaian = urutan store dipilih di sidebar).
+ * Di dalam tiap store: Variance (ANALYSIS - USAGE) lebih dulu, baru Penyusutan.
+ * Di dalam tiap kelompok: tanggal data (kolom A) naik, lalu urutan baca di sheet (stabil lewat index).
  */
-function sortRowsByDate_(rows) {
+function sortRowsByDate_(rows, storeOrder) {
+  storeOrder = storeOrder || [];
+  const rank = {};
+  storeOrder.forEach(function(s, i) { rank[String(s)] = i; });
+  const storeRank = function(r) {
+    const k = String(r[3]);
+    return Object.prototype.hasOwnProperty.call(rank, k) ? rank[k] : storeOrder.length;
+  };
   const groupRank = function(r) { return normalizeKey_(r[5]) === 'ANALYSIS USAGE' ? 0 : 1; };
   return rows.map(function(r, i) { return {r:r, i:i}; })
     .sort(function(a, b) {
+      const ra = storeRank(a.r), rb = storeRank(b.r);
+      if (ra !== rb) return ra - rb;
+      const sa = String(a.r[3]), sb = String(b.r[3]);
+      if (sa !== sb) return sa < sb ? -1 : 1;
       const ga = groupRank(a.r), gb = groupRank(b.r);
       if (ga !== gb) return ga - gb;
       const da = Number(a.r[0]), db = Number(b.r[0]);
       if (da !== db) return da - db;
-      const sa = String(a.r[3]), sb = String(b.r[3]);
-      if (sa !== sb) return sa < sb ? -1 : 1;
       return a.i - b.i;
     })
     .map(function(x) { return x.r; });
