@@ -196,6 +196,10 @@ function executeAutoFinding(year, month, startDay, endDay, targetStores, targetM
   cleanupOrphanBlankItemRows_(sheetR1);
   cleanupOrphanBlankItemRows_(sheetR2);
   const dropdownLookup = {'REGION 1':getItemDropdownLookup_(sheetR1),'REGION 2':getItemDropdownLookup_(sheetR2)};
+  const colLookup = {
+    'REGION 1':{E:getItemDropdownLookup_(sheetR1, 5), F:getItemDropdownLookup_(sheetR1, 6), H:getItemDropdownLookup_(sheetR1, 8)},
+    'REGION 2':{E:getItemDropdownLookup_(sheetR2, 5), F:getItemDropdownLookup_(sheetR2, 6), H:getItemDropdownLookup_(sheetR2, 8)}
+  };
   const existingKeys = {'REGION 1':getExistingFindingKeys_(sheetR1),'REGION 2':getExistingFindingKeys_(sheetR2)};
   const newRows = {'REGION 1':[],'REGION 2':[]};
   const warnings = [];
@@ -218,8 +222,17 @@ function executeAutoFinding(year, month, startDay, endDay, targetStores, targetM
         if (!resolvedItem) { warnings.push(storeName + ' Tgl ' + f.dataDate + ': "' + f.rawItem + '" tidak ditemukan di dropdown ITEM ' + targetRegion); return; }
         const uniqueKey = [f.dataDate,storeName,normalizeKey_(f.findingSheet),normalizeKey_(f.klasifikasi),normalizeKey_(resolvedItem)].join('|');
         if (existingKeys[targetRegion][uniqueKey]) return;
+        // Samakan tulisan kolom E, F, H dengan dropdown di sheet tujuan (case-sensitive)
+        const cl = colLookup[targetRegion];
+        const klasOut = resolveColumnValue_(f.klasifikasi, cl.E);
+        const sheetOut = resolveColumnValue_(f.findingSheet, cl.F);
+        const statusOut = resolveColumnValue_('NOT CLEAR', cl.H);
+        if (klasOut === null || sheetOut === null || statusOut === null) {
+          warnings.push(storeName + ' Tgl ' + f.dataDate + ': nilai "' + (klasOut === null ? f.klasifikasi : (sheetOut === null ? f.findingSheet : 'NOT CLEAR')) + '" tidak ada di dropdown ' + targetRegion + ' (kolom ' + (klasOut === null ? 'E' : (sheetOut === null ? 'F' : 'H')) + ')');
+          return;
+        }
         existingKeys[targetRegion][uniqueKey] = true;
-        newRows[targetRegion].push([f.dataDate,confirmDay,dueDay,storeName,f.klasifikasi,f.findingSheet,resolvedItem,'NOT CLEAR','','']);
+        newRows[targetRegion].push([f.dataDate,confirmDay,dueDay,storeName,klasOut,sheetOut,resolvedItem,statusOut,'','']);
       });
     } catch (err) {
       warnings.push(storeName + ' (error: ' + err.message + ')');
@@ -228,8 +241,14 @@ function executeAutoFinding(year, month, startDay, endDay, targetStores, targetM
     }
   });
 
-  appendRowsAfterLastData_(sheetR1, sortRowsByDate_(newRows['REGION 1']));
-  appendRowsAfterLastData_(sheetR2, sortRowsByDate_(newRows['REGION 2']));
+  [['REGION 1', sheetR1], ['REGION 2', sheetR2]].forEach(function(p) {
+    try {
+      appendRowsAfterLastData_(p[1], sortRowsByDate_(newRows[p[0]]));
+    } catch (err) {
+      warnings.push('Gagal menulis ke ' + p[0] + ': ' + err.message);
+      newRows[p[0]] = [];
+    }
+  });
   SpreadsheetApp.flush();
   return {year:year, month:monthLabel_(month), findingFileName:findingInfo.name, targetSheet:targetSheet,
     processedCount:scannedCount, selectedCount:storesToProcess.length, startDay:startDay, endDay:endDay,
@@ -709,7 +728,8 @@ function isVarianceAnomaly_(category, itemUpper, qty, lamp) {
  * 4. PEMETAAN ITEM SESUAI DATA VALIDATION KOLOM G MASTER FINDING
  * ============================================================================
  */
-function getItemDropdownLookup_(sheet) {
+function getItemDropdownLookup_(sheet, col) {
+  col = col || 7; // default kolom G (item)
   const info = { strict: false, exactMap: {}, list: [] };
   if (!sheet) return info;
 
@@ -718,7 +738,7 @@ function getItemDropdownLookup_(sheet) {
 
   for (let i = 0; i < checkRows.length; i++) {
     if (checkRows[i] <= sheet.getMaxRows()) {
-      const r = sheet.getRange(checkRows[i], 7).getDataValidation();
+      const r = sheet.getRange(checkRows[i], col).getDataValidation();
       if (r && r.getCriteriaType() === SpreadsheetApp.DataValidationCriteria.VALUE_IN_LIST) {
         rule = r;
         break;
@@ -740,6 +760,18 @@ function getItemDropdownLookup_(sheet) {
   });
 
   return info;
+}
+
+/**
+ * Samakan nilai dengan tulisan persis di dropdown kolom (mis. "PENYUSUTAN" -> "Penyusutan").
+ * Validasi dropdown Google Sheets membedakan huruf besar/kecil. Mengembalikan null bila
+ * dropdown ketat (Reject Input) dan nilai tidak ada di daftar.
+ */
+function resolveColumnValue_(value, dropdownInfo) {
+  if (!dropdownInfo || !dropdownInfo.list.length) return value;
+  const exact = dropdownInfo.exactMap[normalizeKey_(value)];
+  if (exact) return exact;
+  return dropdownInfo.strict ? null : value;
 }
 
 function resolveDropdownItem_(rawItem, findingSheet, category, dropdownInfo) {
@@ -872,7 +904,7 @@ function findLastFilledDataRow_(sheet) {
  * di sheet (stabil lewat index). Pada mode satu jenis saja, hanya ada satu kelompok.
  */
 function sortRowsByDate_(rows) {
-  const groupRank = function(r) { return String(r[5]) === 'ANALYSIS - USAGE' ? 0 : 1; };
+  const groupRank = function(r) { return normalizeKey_(r[5]) === 'ANALYSIS USAGE' ? 0 : 1; };
   return rows.map(function(r, i) { return {r:r, i:i}; })
     .sort(function(a, b) {
       const ga = groupRank(a.r), gb = groupRank(b.r);
