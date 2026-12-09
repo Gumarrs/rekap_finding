@@ -429,6 +429,9 @@ function highlightStoreFindings_(storeSs, storeName, startDay, endDay, targetMod
           // Pengecualian: merah + 100% tidak direkap/di-highlight
           if (isLampRed && pct !== null && Math.round(Math.abs(pct) * 100) / 100 === 100) continue;
 
+          // Pengecualian: merah + 0% tidak direkap/di-highlight
+          if (isLampRed && pct === 0) continue;
+
           const isPlusAnomaly   = (qty > 0);
           const isRedPctAnomaly = (isLampRed && pct !== null && Math.abs(pct) > 6);
 
@@ -817,6 +820,9 @@ function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode)
           }
 
           if (isLampRed && pct !== null && Math.round(Math.abs(pct) * 100) / 100 === 100) continue;
+
+          // Pengecualian: merah + 0% tidak direkap
+          if (isLampRed && pct === 0) continue;
 
           const isPlusAnomaly   = (qty > 0);
           const isRedPctAnomaly = (isLampRed && pct !== null && Math.abs(pct) > 6);
