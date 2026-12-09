@@ -16,6 +16,8 @@ const AUTO_FINDING_CFG = {
   TIMEZONE: Session.getScriptTimeZone() || 'Asia/Jakarta'
 };
 
+const VALID_MODES = ['ALL', 'BOTH', 'PENYUSUTAN', 'VARIANCE', 'KITCHEN'];
+
 const MONTHS = [
   {value:1, name:'Januari', aliases:['JANUARI','JANUARY','JAN']},
   {value:2, name:'Februari', aliases:['FEBRUARI','FEBRUARY','FEB']},
@@ -154,7 +156,7 @@ function runAutoFindingFromSidebar(payload) {
   const selectedStores = Array.isArray(payload.selectedStores) ? payload.selectedStores : [];
   const startDay = parseInt(payload.startDay, 10);
   const endDay = parseInt(payload.endDay, 10);
-  const targetMode = String(payload.targetMode || 'BOTH').toUpperCase();
+  const targetMode = String(payload.targetMode || 'ALL').toUpperCase();
   const targetSheet = String(payload.targetSheet || 'AUTO').toUpperCase();
   if (!/^20\d{2}$/.test(year)) throw new Error('Tahun tidak valid.');
   if (!(month >= 1 && month <= 12)) throw new Error('Bulan tidak valid.');
@@ -163,7 +165,7 @@ function runAutoFindingFromSidebar(payload) {
   if (isNaN(startDay) || isNaN(endDay) || startDay < 1 || endDay > daysInMonth || startDay > endDay) {
     throw new Error('Rentang tanggal tidak valid. Bulan terpilih memiliki ' + daysInMonth + ' hari.');
   }
-  if (['BOTH','PENYUSUTAN','VARIANCE'].indexOf(targetMode) < 0) throw new Error('Mode pemeriksaan tidak valid.');
+  if (VALID_MODES.indexOf(targetMode) < 0) throw new Error('Mode pemeriksaan tidak valid.');
   if (['AUTO','REGION 1','REGION 2'].indexOf(targetSheet) < 0) throw new Error('Sheet tujuan tidak valid.');
   return executeAutoFinding(year, month, startDay, endDay, selectedStores, targetMode, targetSheet);
 }
@@ -216,16 +218,17 @@ function executeAutoFinding(year, month, startDay, endDay, targetStores, targetM
       const scanOut = collectStoreFindings_(opened.ss, storeName, startDay, endDay, targetMode);
       scanOut.newArrivals.forEach(function(note){newArrivalNotes.push(note);});
       scanOut.findings.forEach(function(f) {
-        const resolvedItem = resolveDropdownItem_(f.rawItem, f.findingSheet, f.category, dropdownLookup[targetRegion]);
+        const resolvedItem = resolveDropdownItem_(f.rawItem, f.findingSheet, f.category, dropdownLookup[targetRegion], f.uom);
         if (!resolvedItem) { warnings.push(storeName + ' Tgl ' + f.dataDate + ': "' + f.rawItem + '" tidak ditemukan di dropdown ITEM ' + targetRegion); return; }
         const uniqueKey = [f.dataDate,storeName,normalizeKey_(f.findingSheet),normalizeKey_(f.klasifikasi),normalizeKey_(resolvedItem)].join('|');
         if (existingKeys[targetRegion][uniqueKey]) return;
         const cl = colLookup[targetRegion];
+        const rawStatus = f.status || 'NOT CLEAR';
         const klasOut = resolveColumnValue_(f.klasifikasi, cl.E);
         const sheetOut = resolveColumnValue_(f.findingSheet, cl.F);
-        const statusOut = resolveColumnValue_('NOT CLEAR', cl.H);
+        const statusOut = resolveColumnValue_(rawStatus, cl.H);
         if (klasOut === null || sheetOut === null || statusOut === null) {
-          warnings.push(storeName + ' Tgl ' + f.dataDate + ': nilai "' + (klasOut === null ? f.klasifikasi : (sheetOut === null ? f.findingSheet : 'NOT CLEAR')) + '" tidak ada di dropdown ' + targetRegion + ' (kolom ' + (klasOut === null ? 'E' : (sheetOut === null ? 'F' : 'H')) + ')');
+          warnings.push(storeName + ' Tgl ' + f.dataDate + ': nilai "' + (klasOut === null ? f.klasifikasi : (sheetOut === null ? f.findingSheet : rawStatus)) + '" tidak ada di dropdown ' + targetRegion + ' (kolom ' + (klasOut === null ? 'E' : (sheetOut === null ? 'F' : 'H')) + ')');
           return;
         }
         existingKeys[targetRegion][uniqueKey] = true;
@@ -265,7 +268,7 @@ function runAutoHighlightFromSidebar(payload) {
   const selectedStores = Array.isArray(payload.selectedStores) ? payload.selectedStores : [];
   const startDay = parseInt(payload.startDay, 10);
   const endDay = parseInt(payload.endDay, 10);
-  const targetMode = String(payload.targetMode || 'BOTH').toUpperCase();
+  const targetMode = String(payload.targetMode || 'ALL').toUpperCase();
 
   if (!/^20\d{2}$/.test(year)) throw new Error('Tahun tidak valid.');
   if (!(month >= 1 && month <= 12)) throw new Error('Bulan tidak valid.');
@@ -274,7 +277,7 @@ function runAutoHighlightFromSidebar(payload) {
   if (isNaN(startDay) || isNaN(endDay) || startDay < 1 || endDay > daysInMonth || startDay > endDay) {
     throw new Error('Rentang tanggal tidak valid. Bulan terpilih memiliki ' + daysInMonth + ' hari.');
   }
-  if (['BOTH','PENYUSUTAN','VARIANCE'].indexOf(targetMode) < 0) throw new Error('Mode pemeriksaan tidak valid.');
+  if (VALID_MODES.indexOf(targetMode) < 0) throw new Error('Mode pemeriksaan tidak valid.');
 
   return executeAutoHighlight(year, month, startDay, endDay, selectedStores, targetMode);
 }
@@ -309,8 +312,10 @@ function executeAutoHighlight(year, month, startDay, endDay, targetStores, targe
   let scannedCount = 0;
   let totalVarCells = 0;
   let totalPenCells = 0;
+  let totalKitCells = 0;
   let totalVarFindings = 0;
   let totalPenFindings = 0;
+  let totalKitFindings = 0;
 
   storesToProcess.forEach(function(storeName) {
     const entry = entryByName[storeName];
@@ -332,16 +337,19 @@ function executeAutoHighlight(year, month, startDay, endDay, targetStores, targe
       const hlOut = highlightStoreFindings_(storeSs, storeName, startDay, endDay, targetMode);
       totalVarCells += hlOut.varianceCells;
       totalPenCells += hlOut.penyusutanCells;
+      totalKitCells += hlOut.kitchenCells;
       totalVarFindings += hlOut.varianceFindings;
       totalPenFindings += hlOut.penyusutanFindings;
+      totalKitFindings += hlOut.kitchenFindings;
       hlOut.newArrivals.forEach(function(note) { newArrivalNotes.push(note); });
 
-      const storeTotalCells = hlOut.varianceCells + hlOut.penyusutanCells;
+      const storeTotalCells = hlOut.varianceCells + hlOut.penyusutanCells + hlOut.kitchenCells;
       if (storeTotalCells > 0) {
-        storeDetails.push(
-          storeName + ': ' + storeTotalCells + ' sel (' +
-          hlOut.varianceFindings + ' variance, ' + hlOut.penyusutanFindings + ' penyusutan)'
-        );
+        const parts = [];
+        if (hlOut.varianceFindings > 0) parts.push(hlOut.varianceFindings + ' variance');
+        if (hlOut.penyusutanFindings > 0) parts.push(hlOut.penyusutanFindings + ' penyusutan');
+        if (hlOut.kitchenFindings > 0) parts.push(hlOut.kitchenFindings + ' kitchen SO');
+        storeDetails.push(storeName + ': ' + storeTotalCells + ' sel (' + parts.join(', ') + ')');
       }
     } catch (err) {
       warnings.push(storeName + ' (error: ' + err.message + ')');
@@ -359,9 +367,11 @@ function executeAutoHighlight(year, month, startDay, endDay, targetStores, targe
     endDay: endDay,
     varianceCells: totalVarCells,
     penyusutanCells: totalPenCells,
-    totalCells: totalVarCells + totalPenCells,
+    kitchenCells: totalKitCells,
+    totalCells: totalVarCells + totalPenCells + totalKitCells,
     varianceFindings: totalVarFindings,
     penyusutanFindings: totalPenFindings,
+    kitchenFindings: totalKitFindings,
     storeDetails: storeDetails,
     missingFiles: warnings,
     newArrivalNotes: newArrivalNotes
@@ -369,13 +379,16 @@ function executeAutoHighlight(year, month, startDay, endDay, targetStores, targe
 }
 
 function highlightStoreFindings_(storeSs, storeName, startDay, endDay, targetMode) {
-  const checkPen = (targetMode === 'BOTH' || targetMode === 'PENYUSUTAN');
-  const checkVar = (targetMode === 'BOTH' || targetMode === 'VARIANCE');
+  const checkPen = (targetMode === 'ALL' || targetMode === 'BOTH' || targetMode === 'PENYUSUTAN');
+  const checkVar = (targetMode === 'ALL' || targetMode === 'BOTH' || targetMode === 'VARIANCE');
+  const checkKit = (targetMode === 'ALL' || targetMode === 'KITCHEN');
   const newArrivals = [];
   let penyusutanCells = 0;
   let penyusutanFindings = 0;
   let varianceCells = 0;
   let varianceFindings = 0;
+  let kitchenCells = 0;
+  let kitchenFindings = 0;
 
   // --------------------------------------------------------------------------
   // A. SHEET PENYUSUTAN -> Highlight sel QTY & sel % dengan warna #ea4335
@@ -510,11 +523,56 @@ function highlightStoreFindings_(storeSs, storeName, startDay, endDay, targetMod
     }
   }
 
+  // --------------------------------------------------------------------------
+  // C. SHEET KITCHEN SUPPLIES - SO -> Highlight sel USAGE minus (< 0) #ea4335
+  // --------------------------------------------------------------------------
+  if (checkKit) {
+    const shKit = findSheetFlexible_(storeSs, 'Kitchen Supplies - SO');
+    if (shKit && shKit.getLastRow() >= 5) {
+      const kitData = shKit.getDataRange().getValues();
+      const kitCellA1s = [];
+
+      for (let r = 0; r < kitData.length; r++) {
+        if (rowHasAdjustByCC_(kitData[r])) continue;
+
+        const colA = normalizeKey_(kitData[r][0]);
+        const rawItem = String(kitData[r][1] || '').trim();
+        const itemUpper = normalizeKey_(rawItem);
+
+        if (!rawItem) continue;
+        if (colA === 'SKU' || itemUpper === 'KITCHEN SUPPLIES' || itemUpper === 'TOTAL') {
+          continue;
+        }
+
+        for (let d = startDay; d <= endDay; d++) {
+          const usageCol = 8 + (d - 1) * 3; // Kolom I (8), L (11), O (14), dst.
+          if (usageCol >= kitData[r].length) break;
+
+          const usage = toNumberOrNull_(kitData[r][usageCol]);
+          if (usage === null) continue;
+
+          if (usage < 0) {
+            const rowNum = r + 1;
+            kitCellA1s.push(columnToLetter_(usageCol + 1) + rowNum);
+            kitchenFindings++;
+          }
+        }
+      }
+
+      if (kitCellA1s.length > 0) {
+        shKit.getRangeList(kitCellA1s).setBackground(AUTO_FINDING_CFG.HIGHLIGHT_COLOR);
+        kitchenCells = kitCellA1s.length;
+      }
+    }
+  }
+
   return {
     penyusutanCells: penyusutanCells,
     penyusutanFindings: penyusutanFindings,
     varianceCells: varianceCells,
     varianceFindings: varianceFindings,
+    kitchenCells: kitchenCells,
+    kitchenFindings: kitchenFindings,
     newArrivals: newArrivals
   };
 }
@@ -768,9 +826,13 @@ function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode)
   const findings = [];
   const newArrivals = [];
 
-  const checkPen = (targetMode === "BOTH" || targetMode === "PENYUSUTAN");
-  const checkVar = (targetMode === "BOTH" || targetMode === "VARIANCE");
+  const checkPen = (targetMode === 'ALL' || targetMode === 'BOTH' || targetMode === 'PENYUSUTAN');
+  const checkVar = (targetMode === 'ALL' || targetMode === 'BOTH' || targetMode === 'VARIANCE');
+  const checkKit = (targetMode === 'ALL' || targetMode === 'KITCHEN');
 
+  // --------------------------------------------------------------------------
+  // A. SHEET PENYUSUTAN
+  // --------------------------------------------------------------------------
   if (checkPen) {
     const shPen = findSheetFlexible_(storeSs, "Penyusutan");
     if (shPen && shPen.getLastRow() >= 4) {
@@ -833,7 +895,8 @@ function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode)
               klasifikasi: "ANOMALI DATA",
               findingSheet: "PENYUSUTAN",
               rawItem: rawItem,
-              category: penCategory
+              category: penCategory,
+              status: "NOT CLEAR"
             });
           }
         }
@@ -841,6 +904,9 @@ function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode)
     }
   }
 
+  // --------------------------------------------------------------------------
+  // B. SHEET VARIANCE - USAGE
+  // --------------------------------------------------------------------------
   if (checkVar) {
     const shVar = findSheetFlexible_(storeSs, "Variance - Usage");
     if (shVar && shVar.getLastRow() >= 4) {
@@ -887,7 +953,52 @@ function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode)
               klasifikasi: "DATA VARIANCE ±",
               findingSheet: "ANALYSIS - USAGE",
               rawItem: rawItem,
-              category: currentCategory
+              category: currentCategory,
+              status: "NOT CLEAR"
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // C. SHEET KITCHEN SUPPLIES - SO (USAGE < 0 / MINUS)
+  // --------------------------------------------------------------------------
+  if (checkKit) {
+    const shKit = findSheetFlexible_(storeSs, "Kitchen Supplies - SO");
+    if (shKit && shKit.getLastRow() >= 5) {
+      const kitData = shKit.getDataRange().getValues();
+
+      for (let r = 0; r < kitData.length; r++) {
+        if (rowHasAdjustByCC_(kitData[r])) continue;
+
+        const colA = normalizeKey_(kitData[r][0]);
+        const rawItem = String(kitData[r][1] || "").trim();
+        const uom = String(kitData[r][2] || "").trim();
+        const itemUpper = normalizeKey_(rawItem);
+
+        if (!rawItem) continue;
+        if (colA === "SKU" || itemUpper === "KITCHEN SUPPLIES" || itemUpper === "TOTAL") {
+          continue;
+        }
+
+        for (let d = startDay; d <= endDay; d++) {
+          const usageCol = 8 + (d - 1) * 3; // Kolom I (8), L (11), O (14), dst.
+          if (usageCol >= kitData[r].length) break;
+
+          const usage = toNumberOrNull_(kitData[r][usageCol]);
+          if (usage === null) continue;
+
+          if (usage < 0) {
+            findings.push({
+              dataDate: d,
+              klasifikasi: "Kesalahan Penginputan",
+              findingSheet: "Kitchen Supplies - SO",
+              rawItem: rawItem,
+              uom: uom,
+              category: "KITCHEN SUPPLIES",
+              status: "On Progress"
             });
           }
         }
@@ -980,15 +1091,22 @@ function resolveColumnValue_(value, dropdownInfo) {
   return dropdownInfo.strict ? null : value;
 }
 
-function resolveDropdownItem_(rawItem, findingSheet, category, dropdownInfo) {
+function resolveDropdownItem_(rawItem, findingSheet, category, dropdownInfo, uom) {
   const cleanRaw = String(rawItem || "").trim();
   if (!cleanRaw) return "";
 
+  const cleanUom = String(uom || "").trim();
   const itemUpper = normalizeKey_(cleanRaw);
+  const sheetNorm = normalizeKey_(findingSheet);
   const isGramCemilan = (category === "CEMILAN" && (itemUpper === "SINGKONG" || itemUpper === "KENTANG GORENG"));
   const candidates = [];
 
-  if (findingSheet === "PENYUSUTAN") {
+  if (sheetNorm === "KITCHEN SUPPLIES SO") {
+    candidates.push(cleanRaw);
+    if (cleanUom) {
+      candidates.push(cleanRaw + " (" + cleanUom + ")");
+    }
+  } else if (findingSheet === "PENYUSUTAN") {
     candidates.push(cleanRaw + " (Utuh)");
     candidates.push(cleanRaw);
     candidates.push(cleanRaw + " (Potong)");
@@ -1057,7 +1175,7 @@ function resolveDropdownItem_(rawItem, findingSheet, category, dropdownInfo) {
   }
 
   const baseKey = normalizeKey_(cleanRaw);
-  let preferredSuffix = "POTONG";
+  let preferredSuffix = sheetNorm === "KITCHEN SUPPLIES SO" ? "" : "POTONG";
   if (findingSheet === "PENYUSUTAN" || itemUpper === "PISANG") {
     preferredSuffix = "UTUH";
   } else if (category === "CEMILAN") {
@@ -1078,9 +1196,11 @@ function resolveDropdownItem_(rawItem, findingSheet, category, dropdownInfo) {
   });
 
   if (partialMatches.length > 0) {
-    for (let j = 0; j < partialMatches.length; j++) {
-      if (normalizeKey_(partialMatches[j]).indexOf(preferredSuffix) > -1) {
-        return partialMatches[j];
+    if (preferredSuffix) {
+      for (let j = 0; j < partialMatches.length; j++) {
+        if (normalizeKey_(partialMatches[j]).indexOf(preferredSuffix) > -1) {
+          return partialMatches[j];
+        }
       }
     }
     return partialMatches[0];
@@ -1152,7 +1272,12 @@ function sortRowsByDate_(rows, storeOrder) {
     const k = String(r[3]);
     return Object.prototype.hasOwnProperty.call(rank, k) ? rank[k] : storeOrder.length;
   };
-  const groupRank = function(r) { return normalizeKey_(r[5]) === 'ANALYSIS USAGE' ? 0 : 1; };
+  const groupRank = function(r) {
+    const s = normalizeKey_(r[5]);
+    if (s === 'ANALYSIS USAGE') return 0;
+    if (s === 'PENYUSUTAN') return 1;
+    return 2;
+  };
   return rows.map(function(r, i) { return {r:r, i:i}; })
     .sort(function(a, b) {
       const ra = storeRank(a.r), rb = storeRank(b.r);

@@ -167,12 +167,14 @@
     .dialog h3{font:800 24px/1.15 var(--head);margin:0 0 4px}
     .dialog .when{margin:0 0 14px;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
     .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+    .stats.cols4{grid-template-columns:repeat(2,1fr)}
     .stat{padding:12px 6px;border-radius:14px}
     .stat b{display:block;font:800 26px/1.1 var(--head)}
     .stat span{font-size:12px;font-weight:600}
     .stat.s0{background:var(--violet-s);color:var(--violet)}
     .stat.s1{background:var(--teal-s);color:var(--teal)}
     .stat.s2{background:var(--orange-s);color:var(--orange)}
+    .stat.s3{background:var(--pink-s);color:var(--pink)}
     .dialog details{text-align:left;margin:8px 0 0;padding:10px 12px;border-radius:12px;background:#faf9ff}
     .dialog details.warnbox{background:var(--amber-s);color:var(--amber)}
     .acts{display:grid;gap:8px;margin-top:16px}
@@ -215,9 +217,11 @@
         <section class="card c-teal">
           <div class="ch"><span class="num" id="numMode">2</span><div><h2>Yang diperiksa</h2><p class="sub">Pilih jenis analisis</p></div></div>
           <div class="opts" role="radiogroup" aria-label="Jenis pemeriksaan">
-            <label class="opt"><input type="radio" name="targetMode" value="BOTH" checked><span><b>Penyusutan dan variance usage</b><em>Periksa keduanya sekaligus</em></span></label>
-            <label class="opt"><input type="radio" name="targetMode" value="PENYUSUTAN"><span><b>Penyusutan saja</b><em>Sheet Penyusutan</em></span></label>
-            <label class="opt"><input type="radio" name="targetMode" value="VARIANCE"><span><b>Variance usage saja</b><em>Sheet Variance - Usage</em></span></label>
+            <label class="opt"><input type="radio" name="targetMode" value="ALL" checked><span><b>Semua</b><em>Variance usage, penyusutan, dan kitchen supplies</em></span></label>
+            <label class="opt"><input type="radio" name="targetMode" value="BOTH"><span><b>Penyusutan dan variance usage</b><em>Periksa keduanya sekaligus</em></span></label>
+            <label class="opt"><input type="radio" name="targetMode" value="PENYUSUTAN"><span><b>Penyusutan</b><em>Sheet Penyusutan</em></span></label>
+            <label class="opt"><input type="radio" name="targetMode" value="VARIANCE"><span><b>Variance usage</b><em>Sheet Variance - Usage</em></span></label>
+            <label class="opt"><input type="radio" name="targetMode" value="KITCHEN"><span><b>Kitchen Supplies - SO</b><em>Sheet Kitchen Supplies - SO (usage minus)</em></span></label>
           </div>
         </section>
 
@@ -259,7 +263,7 @@
 
           <div id="hlInfo" class="hl-info" hidden>
             <span class="hl-swatch" aria-hidden="true"></span>
-            <span>Sel temuan di file Data Analysis akan diwarnai <b>#ea4335</b> (Variance: kolom <b>QTY</b> · Penyusutan: kolom <b>QTY &amp; %</b>).</span>
+            <span>Sel temuan di file Data Analysis akan diwarnai <b>#ea4335</b> (Variance: <b>QTY</b> · Penyusutan: <b>QTY &amp; %</b> · Kitchen SO: <b>USAGE minus</b>).</span>
           </div>
 
           <div id="notice" class="alert warn" hidden></div>
@@ -299,10 +303,11 @@
       <div id="dBadge" class="badge"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
       <h3 id="dTitle">Berhasil</h3>
       <p class="when" id="dSub"></p>
-      <div class="stats">
+      <div id="dStats" class="stats">
         <div class="stat s0"><b id="dStat0">0</b><span id="dStat0Lbl">Store dipindai</span></div>
         <div class="stat s1"><b id="dStat1">0</b><span id="dStat1Lbl">Ke Region 1</span></div>
         <div class="stat s2"><b id="dStat2">0</b><span id="dStat2Lbl">Ke Region 2</span></div>
+        <div id="dStat3Box" class="stat s3" hidden><b id="dStat3">0</b><span id="dStat3Lbl">Sel Kitchen SO</span></div>
       </div>
       <div id="dNotes"></div>
       <div class="acts">
@@ -648,6 +653,8 @@
     const hasWarn = r.missingFiles && r.missingFiles.length;
     const badge = $('dBadge');
     const open = $('dOpen');
+    const statsGrid = $('dStats');
+    const stat3Box = $('dStat3Box');
     const notes = $('dNotes'); notes.innerHTML = '';
 
     if (isFinding) {
@@ -656,12 +663,16 @@
       $('dTitle').textContent = totalCells > 0 ? totalCells + ' sel berhasil di-highlight' : 'Tidak ada temuan baru';
       $('dSub').textContent = r.month + ' ' + r.year + ' · tanggal ' + r.startDay + (r.startDay === r.endDay ? '' : ' sampai ' + r.endDay) + ' · Warna #ea4335';
 
+      statsGrid.classList.add('cols4');
+      stat3Box.hidden = false;
       $('dStat0').textContent = r.processedCount + '/' + r.selectedCount;
       $('dStat0Lbl').textContent = 'Store dipindai';
       $('dStat1').textContent = r.varianceCells || 0;
       $('dStat1Lbl').textContent = 'Sel Variance';
       $('dStat2').textContent = r.penyusutanCells || 0;
       $('dStat2Lbl').textContent = 'Sel Penyusutan';
+      $('dStat3').textContent = r.kitchenCells || 0;
+      $('dStat3Lbl').textContent = 'Sel Kitchen SO';
 
       if (hasWarn) {
         const d = detailBlock('Perlu diperiksa (' + r.missingFiles.length + ')', r.missingFiles, true);
@@ -685,6 +696,8 @@
       const tgt = r.targetSheet === 'AUTO' ? 'Otomatis sesuai STORE HANDLE' : r.targetSheet;
       $('dSub').textContent = r.month + ' ' + r.year + ' · tanggal ' + r.startDay + (r.startDay === r.endDay ? '' : ' sampai ' + r.endDay) + ' · ' + tgt;
 
+      statsGrid.classList.remove('cols4');
+      stat3Box.hidden = true;
       $('dStat0').textContent = r.processedCount + '/' + r.selectedCount;
       $('dStat0Lbl').textContent = 'Store dipindai';
       $('dStat1').textContent = '+' + (r.region1Added || 0);
