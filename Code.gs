@@ -1,11 +1,11 @@
 /**
- * ARFI - AUTOMATICALLY RECAP FINDINGS IDENTIFICATION
- * Source: Data Analysis root / TAHUN / BULAN / "DATA ANALYSIS - NAMA STORE"
- * Target: Finding root / TAHUN / file Finding bulanan (REGION 1 & REGION 2)
+- ARFI - AUTOMATICALLY RECAP FINDINGS IDENTIFICATION
+- Source: Data Analysis root / TAHUN / BULAN / "DATA ANALYSIS - NAMA STORE"
+- Target: Finding root / TAHUN / file Finding bulanan (REGION 1 & REGION 2)
  *
- * Catatan setup:
- * - Jalankan setupCheck() sekali dari editor untuk memeriksa akses folder.
- * - Untuk file XLSX, aktifkan Advanced Google Service: Drive API.
+- Catatan setup:
+- - Jalankan setupCheck() sekali dari editor untuk memeriksa akses folder.
+- - Untuk file XLSX, aktifkan Advanced Google Service: Drive API.
  */
 const AUTO_FINDING_CFG = {
   DATA_ANALYSIS_ROOT_ID: '1d6SIwk4rwlt5YeaQO-AVJEeni0y6Z3YB',
@@ -13,10 +13,20 @@ const AUTO_FINDING_CFG = {
   FILE_PREFIX: 'DATA ANALYSIS - ', // tidak lagi dipakai untuk menyaring file
   DUE_DATE_OFFSET_DAYS: 2,
   HIGHLIGHT_COLOR: '#ea4335',
+  LOCK_PREFIX: 'ARFI_LOCK',
   TIMEZONE: Session.getScriptTimeZone() || 'Asia/Jakarta'
 };
 
 const VALID_MODES = ['ALL', 'BOTH', 'PENYUSUTAN', 'VARIANCE', 'KITCHEN'];
+
+const DEFAULT_DATA_SHEETS = [
+  'Daily - SO',
+  'In, TITO',
+  'Waste - Management',
+  'Penyusutan',
+  'Variance - Usage',
+  'Kitchen Supplies - SO'
+];
 
 const MONTHS = [
   {value:1, name:'Januari', aliases:['JANUARI','JANUARY','JAN']},
@@ -48,9 +58,9 @@ function setupCheck() {
 }
 
 /**
- * ============================================================================
- * 1. OPSI APLIKASI (TAHUN, BULAN, STORE) UNTUK DROPDOWN
- * ============================================================================
+- ============================================================================
+- 1. OPSI APLIKASI (TAHUN, BULAN, STORE, DAFTAR SHEET) UNTUK DROPDOWN
+- ============================================================================
  */
 function getAppOptions(year, month) {
   const years = getAvailableYears_();
@@ -84,7 +94,8 @@ function getAppOptions(year, month) {
   });
   const base = {
     years:years, months:monthsOut, selectedYear:selectedYear, selectedMonth:selectedMonth,
-    stores:[], unmatchedHandle:[], findingFileName:'', findingFileId:'',
+    stores:[], unmatchedHandle:[], availableSheets:DEFAULT_DATA_SHEETS.slice(),
+    findingFileName:'', findingFileId:'',
     warning:'', findingWarning:'', dataWarning:''
   };
 
@@ -123,6 +134,20 @@ function getAppOptions(year, month) {
   });
   base.unmatchedHandle = findingInfo ? built.unmatchedHandle : [];
 
+  // Ambil daftar sheet dari salah satu file Google Sheets Data Analysis bulan terpilih
+  const sampleGs = built.entries.find(function(e) { return e.info && e.info.isGoogleSheet; });
+  if (sampleGs) {
+    try {
+      const sampleSs = SpreadsheetApp.openById(sampleGs.info.id);
+      const sheetNames = sampleSs.getSheets()
+        .filter(function(sh) { return !sh.isSheetHidden(); })
+        .map(function(sh) { return sh.getName(); });
+      if (sheetNames.length > 0) {
+        base.availableSheets = sheetNames;
+      }
+    } catch (e) {}
+  }
+
   if (!base.stores.length) {
     base.dataWarning = 'Tidak ada file spreadsheet di folder ' + monthLabel_(selectedMonth) + ' ' + selectedYear + '.';
   }
@@ -145,9 +170,9 @@ function getAppOptions(year, month) {
 }
 
 /**
- * ============================================================================
- * 1A. AUTO RECAP (TULIS KE FILE FINDING)
- * ============================================================================
+- ============================================================================
+- 1A. AUTO RECAP (TULIS KE FILE FINDING)
+- ============================================================================
  */
 function runAutoFindingFromSidebar(payload) {
   payload = payload || {};
@@ -257,9 +282,9 @@ function executeAutoFinding(year, month, startDay, endDay, targetStores, targetM
 }
 
 /**
- * ============================================================================
- * 1B. AUTO FINDING - HIGHLIGHT TEMUAN LANGSUNG DI FILE DATA ANALYSIS (#ea4335)
- * ============================================================================
+- ============================================================================
+- 1B. AUTO FINDING - HIGHLIGHT TEMUAN LANGSUNG DI FILE DATA ANALYSIS (#ea4335)
+- ============================================================================
  */
 function runAutoHighlightFromSidebar(payload) {
   payload = payload || {};
@@ -390,9 +415,6 @@ function highlightStoreFindings_(storeSs, storeName, startDay, endDay, targetMod
   let kitchenCells = 0;
   let kitchenFindings = 0;
 
-  // --------------------------------------------------------------------------
-  // A. SHEET PENYUSUTAN -> Highlight sel QTY & sel % dengan warna #ea4335
-  // --------------------------------------------------------------------------
   if (checkPen) {
     const shPen = findSheetFlexible_(storeSs, 'Penyusutan');
     if (shPen && shPen.getLastRow() >= 4) {
@@ -427,12 +449,11 @@ function highlightStoreFindings_(storeSs, storeName, startDay, endDay, targetMod
           const pct  = toPercentPointsOrNull_(penDisplay[r][pctCol], penData[r][pctCol]);
           const lamp = String(penData[r][lampCol] || '').trim();
 
-          if (lamp.indexOf('\u26AA') > -1) continue; // Pengecualian: lampu putih diabaikan
+          if (lamp.indexOf('\u26AA') > -1) continue;
           if (qty === null) continue;
 
           const isLampRed = lamp.indexOf('🔴') > -1;
 
-          // Indikasi barang baru datang (lamp 🔴 tapi qty=0 & pct=0)
           if (isLampRed && qty === 0 && (pct === 0 || pct === null)) {
             if ((sys !== null && sys !== 0) || (act !== null && act !== 0)) {
               newArrivals.push(storeName + ' | Tgl ' + d + ' : ' + rawItem + ' (Utuh)');
@@ -440,10 +461,7 @@ function highlightStoreFindings_(storeSs, storeName, startDay, endDay, targetMod
             continue;
           }
 
-          // Pengecualian: merah + 100% tidak direkap/di-highlight
           if (isLampRed && pct !== null && Math.round(Math.abs(pct) * 100) / 100 === 100) continue;
-
-          // Pengecualian: merah + 0% tidak direkap/di-highlight
           if (isLampRed && pct === 0) continue;
 
           const isPlusAnomaly   = (qty > 0);
@@ -465,9 +483,6 @@ function highlightStoreFindings_(storeSs, storeName, startDay, endDay, targetMod
     }
   }
 
-  // --------------------------------------------------------------------------
-  // B. SHEET VARIANCE - USAGE -> Highlight sel QTY saja dengan warna #ea4335
-  // --------------------------------------------------------------------------
   if (checkVar) {
     const shVar = findSheetFlexible_(storeSs, 'Variance - Usage');
     if (shVar && shVar.getLastRow() >= 4) {
@@ -506,9 +521,9 @@ function highlightStoreFindings_(storeSs, storeName, startDay, endDay, targetMod
           const qty  = toNumberOrNull_(varData[r][qtyCol]);
           const lamp = String(varData[r][lampCol] || '').trim();
 
-          if (lamp.indexOf('\u26AA') > -1) continue; // Pengecualian: lampu putih diabaikan
+          if (lamp.indexOf('\u26AA') > -1) continue;
           if (qty === null) continue;
-          if (sys === 0) continue; // Aturan Auto Red: System = 0.00 diabaikan
+          if (sys === 0) continue;
 
           if (isVarianceAnomaly_(currentCategory, itemUpper, qty, lamp)) {
             const rowNum = r + 1;
@@ -525,9 +540,6 @@ function highlightStoreFindings_(storeSs, storeName, startDay, endDay, targetMod
     }
   }
 
-  // --------------------------------------------------------------------------
-  // C. SHEET KITCHEN SUPPLIES - SO -> Highlight sel USAGE minus (< 0) #ea4335
-  // --------------------------------------------------------------------------
   if (checkKit) {
     const shKit = findSheetFlexible_(storeSs, 'Kitchen Supplies - SO');
     if (shKit && shKit.getLastRow() >= 5) {
@@ -547,7 +559,7 @@ function highlightStoreFindings_(storeSs, storeName, startDay, endDay, targetMod
         }
 
         for (let d = startDay; d <= endDay; d++) {
-          const usageCol = 8 + (d - 1) * 3; // Kolom I (8), L (11), O (14), dst.
+          const usageCol = 8 + (d - 1) * 3;
           if (usageCol >= kitData[r].length) break;
 
           const usage = toNumberOrNull_(kitData[r][usageCol]);
@@ -579,6 +591,418 @@ function highlightStoreFindings_(storeSs, storeName, startDay, endDay, targetMod
   };
 }
 
+/**
+- ============================================================================
+- 1C. AUTO LOCK - KUNCI / BUKA KUNCI BARIS & KOLOM TANGGAL DI FILE STORE
+- ============================================================================
+ */
+function runAutoLockFromSidebar(payload) {
+  payload = payload || {};
+  const year = String(payload.year || '').trim();
+  const month = Number(payload.month);
+  const selectedStores = Array.isArray(payload.selectedStores) ? payload.selectedStores : [];
+  const selectedSheets = Array.isArray(payload.selectedSheets) ? payload.selectedSheets : [];
+  const startDay = parseInt(payload.startDay, 10);
+  const endDay = parseInt(payload.endDay, 10);
+  const lockAction = String(payload.lockAction || 'LOCK').toUpperCase();
+
+  if (!/^20\d{2}$/.test(year)) throw new Error('Tahun tidak valid.');
+  if (!(month >= 1 && month <= 12)) throw new Error('Bulan tidak valid.');
+  if (!selectedStores.length) throw new Error('Pilih minimal 1 store terlebih dahulu.');
+  if (!selectedSheets.length) throw new Error('Pilih minimal 1 sheet Data Analysis terlebih dahulu.');
+  const daysInMonth = new Date(Number(year), month, 0).getDate();
+  if (isNaN(startDay) || isNaN(endDay) || startDay < 1 || endDay > daysInMonth || startDay > endDay) {
+    throw new Error('Rentang tanggal tidak valid. Bulan terpilih memiliki ' + daysInMonth + ' hari.');
+  }
+  if (lockAction !== 'LOCK' && lockAction !== 'UNLOCK') {
+    throw new Error('Aksi kunci tidak valid (gunakan LOCK atau UNLOCK).');
+  }
+
+  return executeAutoLock(year, month, startDay, endDay, selectedStores, selectedSheets, lockAction);
+}
+
+function executeAutoLock(year, month, startDay, endDay, targetStores, targetSheets, lockAction) {
+  const sourceMonthFolders = findMonthFolders_(AUTO_FINDING_CFG.DATA_ANALYSIS_ROOT_ID, year, month);
+  if (!sourceMonthFolders.length) {
+    throw new Error('Folder Data Analysis untuk ' + monthLabel_(month) + ' ' + year + ' tidak ditemukan.');
+  }
+
+  let regionMap = {};
+  try {
+    const findingInfo = findMonthlyFindingFile_(year, month);
+    if (findingInfo) {
+      regionMap = buildStoreRegionMap_(SpreadsheetApp.openById(findingInfo.id));
+    }
+  } catch (e) {}
+
+  const built = buildStoreEntries_(sourceMonthFolders, regionMap);
+  const entryByName = {};
+  built.entries.forEach(function(e) { entryByName[e.name] = e; });
+
+  const storesToProcess = targetStores.map(function(s) { return String(s || '').trim().toUpperCase(); })
+    .filter(function(s) { return !!entryByName[s]; });
+  if (!storesToProcess.length) {
+    throw new Error('Store yang dipilih tidak ditemukan di folder Data Analysis bulan ini.');
+  }
+
+  const me = Session.getEffectiveUser();
+  const warnings = [];
+  const storeDetails = [];
+  let processedStores = 0;
+  let totalSheetsAffected = 0;
+  let totalRangesAffected = 0;
+
+  storesToProcess.forEach(function(storeName) {
+    const entry = entryByName[storeName];
+    if (!entry.info.isGoogleSheet) {
+      warnings.push(storeName + ' (file berformat Excel .xlsx tidak dapat dikunci; konversi ke Google Sheets terlebih dahulu)');
+      return;
+    }
+
+    let storeSs = null;
+    try {
+      storeSs = SpreadsheetApp.openById(entry.info.id);
+    } catch (err) {
+      warnings.push(storeName + ' (gagal membuka file: ' + err.message + ')');
+      return;
+    }
+
+    try {
+      processedStores++;
+      let storeSheetsCount = 0;
+      let storeRangesCount = 0;
+      const sheetNotes = [];
+
+      targetSheets.forEach(function(sheetName) {
+        const sheet = findSheetFlexible_(storeSs, sheetName);
+        if (!sheet) {
+          warnings.push(storeName + ': sheet "' + sheetName + '" tidak ditemukan');
+          return;
+        }
+
+        const res = (lockAction === 'LOCK')
+          ? lockSheetByDates_(sheet, Number(year), Number(month), startDay, endDay, me)
+          : unlockSheetByDates_(sheet, Number(year), Number(month), startDay, endDay);
+
+        if (res.warning) {
+          warnings.push(storeName + ' (' + sheet.getName() + '): ' + res.warning);
+          return;
+        }
+
+        if (res.count > 0) {
+          storeSheetsCount++;
+          storeRangesCount += res.count;
+          sheetNotes.push(sheet.getName() + ' (' + res.count + ')');
+        }
+      });
+
+      totalSheetsAffected += storeSheetsCount;
+      totalRangesAffected += storeRangesCount;
+
+      if (storeRangesCount > 0) {
+        const verb = (lockAction === 'LOCK') ? 'dikunci' : 'dibuka';
+        storeDetails.push(storeName + ': ' + storeRangesCount + ' rentang ' + verb + ' [' + sheetNotes.join(', ') + ']');
+      }
+    } catch (err) {
+      warnings.push(storeName + ' (error: ' + err.message + ')');
+    }
+  });
+
+  SpreadsheetApp.flush();
+
+  return {
+    year: year,
+    month: monthLabel_(month),
+    lockAction: lockAction,
+    processedCount: processedStores,
+    selectedCount: storesToProcess.length,
+    startDay: startDay,
+    endDay: endDay,
+    sheetsAffected: totalSheetsAffected,
+    rangesAffected: totalRangesAffected,
+    storeDetails: storeDetails,
+    missingFiles: warnings
+  };
+}
+
+/**
+ * Mengunci baris atau kolom tanggal (startDay..endDay) pada satu sheet agar hanya Cost Control/Owner yang bisa mengedit.
+ */
+function lockSheetByDates_(sheet, year, month, startDay, endDay, effectiveUser) {
+  const layout = detectSheetDateLayout_(sheet, year, month);
+  if (!layout) {
+    return { count: 0, warning: 'struktur tanggal (kolom/baris) tidak terdeteksi' };
+  }
+
+  const existingProtections = sheet.getProtections(SpreadsheetApp.ProtectionType.RANGE);
+  const existingByTag = {};
+  existingProtections.forEach(function(p) {
+    const desc = String(p.getDescription() || '');
+    if (desc.indexOf(AUTO_FINDING_CFG.LOCK_PREFIX + '|') === 0) {
+      existingByTag[desc] = p;
+    }
+  });
+
+  const maxRows = sheet.getMaxRows();
+  const maxCols = sheet.getMaxColumns();
+  let lockedCount = 0;
+
+  for (let d = startDay; d <= endDay; d++) {
+    const targetRanges = [];
+
+    if (layout.type === 'HORIZONTAL' && layout.dayMap[d]) {
+      const span = layout.dayMap[d];
+      const numCols = Math.max(1, span.endCol - span.startCol + 1);
+      targetRanges.push({
+        tag: AUTO_FINDING_CFG.LOCK_PREFIX + '|d=' + d + '|c=' + span.startCol + '-' + span.endCol,
+        range: sheet.getRange(1, span.startCol, maxRows, numCols)
+      });
+    } else if (layout.type === 'VERTICAL' && layout.dayMap[d] && layout.dayMap[d].length) {
+      layout.dayMap[d].forEach(function(blk) {
+        targetRanges.push({
+          tag: AUTO_FINDING_CFG.LOCK_PREFIX + '|d=' + d + '|r=' + blk.startRow + '-' + (blk.startRow + blk.numRows - 1),
+          range: sheet.getRange(blk.startRow, 1, blk.numRows, maxCols)
+        });
+      });
+    }
+
+    targetRanges.forEach(function(item) {
+      let prot = existingByTag[item.tag];
+      if (!prot) {
+        prot = item.range.protect().setDescription(item.tag);
+      }
+      if (effectiveUser) {
+        try { prot.addEditor(effectiveUser); } catch (e) {}
+      }
+      const editors = prot.getEditors();
+      const toRemove = editors.filter(function(u) {
+        return !effectiveUser || u.getEmail() !== effectiveUser.getEmail();
+      });
+      if (toRemove.length > 0) {
+        try { prot.removeEditors(toRemove); } catch (e) {}
+      }
+      if (prot.canDomainEdit()) {
+        try { prot.setDomainEdit(false); } catch (e) {}
+      }
+      lockedCount++;
+    });
+  }
+
+  return { count: lockedCount, warning: '' };
+}
+
+/**
+ * Membuka kunci proteksi ARFI untuk rentang tanggal (startDay..endDay) pada satu sheet.
+ */
+function unlockSheetByDates_(sheet, year, month, startDay, endDay) {
+  const layout = detectSheetDateLayout_(sheet, year, month);
+  const protections = sheet.getProtections(SpreadsheetApp.ProtectionType.RANGE);
+  let unlockedCount = 0;
+
+  protections.forEach(function(p) {
+    const desc = String(p.getDescription() || '');
+    if (desc.indexOf(AUTO_FINDING_CFG.LOCK_PREFIX + '|') !== 0) return;
+
+    const m = desc.match(/\|d=(\d{1,2})(?:\||$)/);
+    if (m) {
+      const d = parseInt(m[1], 10);
+      if (d >= startDay && d <= endDay) {
+        p.remove();
+        unlockedCount++;
+      }
+      return;
+    }
+
+    // Fallback: cek irisan range jika tag lama tidak memiliki |d=
+    if (layout) {
+      const r = p.getRange();
+      for (let d = startDay; d <= endDay; d++) {
+        if (layout.type === 'HORIZONTAL' && layout.dayMap[d]) {
+          const span = layout.dayMap[d];
+          if (r.getColumn() <= span.endCol && r.getLastColumn() >= span.startCol) {
+            p.remove();
+            unlockedCount++;
+            break;
+          }
+        } else if (layout.type === 'VERTICAL' && layout.dayMap[d]) {
+          const hit = layout.dayMap[d].some(function(blk) {
+            return r.getRow() <= (blk.startRow + blk.numRows - 1) && r.getLastRow() >= blk.startRow;
+          });
+          if (hit) {
+            p.remove();
+            unlockedCount++;
+            break;
+          }
+        }
+      }
+    }
+  });
+
+  return { count: unlockedCount, warning: '' };
+}
+
+/**
+ * Mendeteksi otomatis apakah sheet memakai kolom tanggal horizontal (1..31 ke samping)
+ * atau baris tanggal vertikal (1..31 ke bawah).
+ */
+function detectSheetDateLayout_(sheet, year, month) {
+  const lastRow = sheet.getLastRow();
+  const lastCol = sheet.getLastColumn();
+  if (lastRow < 1 || lastCol < 1) return null;
+
+  // 1. Cek tata letak HORIZONTAL (header tanggal pada baris 1..6)
+  const headerRows = Math.min(6, lastRow);
+  const headerRange = sheet.getRange(1, 1, headerRows, lastCol);
+  const headerVals = headerRange.getValues();
+  const headerMerges = headerRange.getMergedRanges();
+  const mergeSpanAt = {};
+
+  headerMerges.forEach(function(m) {
+    mergeSpanAt[(m.getRow() - 1) + ':' + (m.getColumn() - 1)] = {
+      startCol: m.getColumn(),
+      endCol: m.getLastColumn()
+    };
+  });
+
+  let bestRow = -1;
+  let bestRowDays = {};
+  let bestRowUniqueCount = 0;
+
+  for (let r = 0; r < headerRows; r++) {
+    const rowDays = {};
+    let uniqueCount = 0;
+    for (let c = 0; c < lastCol; c++) {
+      const dayNum = parseSheetDayValue_(headerVals[r][c], year, month);
+      if (dayNum !== null && !rowDays[dayNum]) {
+        const span = mergeSpanAt[r + ':' + c];
+        rowDays[dayNum] = {
+          colIdx: c,
+          startCol: span ? span.startCol : (c + 1),
+          endCol: span ? span.endCol : null
+        };
+        uniqueCount++;
+      }
+    }
+    if (uniqueCount > bestRowUniqueCount) {
+      bestRowUniqueCount = uniqueCount;
+      bestRow = r;
+      bestRowDays = rowDays;
+    }
+  }
+
+  if (bestRowUniqueCount >= 3) {
+    // Lengkapi endCol jika header tanggal tidak di-merge
+    const orderedDays = Object.keys(bestRowDays).map(Number).sort(function(a, b) {
+      return bestRowDays[a].startCol - bestRowDays[b].startCol;
+    });
+    const dayMap = {};
+    for (let i = 0; i < orderedDays.length; i++) {
+      const d = orderedDays[i];
+      const cur = bestRowDays[d];
+      let endCol = cur.endCol;
+      if (!endCol) {
+        if (i + 1 < orderedDays.length) {
+          endCol = bestRowDays[orderedDays[i + 1]].startCol - 1;
+        } else if (i > 0) {
+          const prevWidth = dayMap[orderedDays[i - 1]].endCol - dayMap[orderedDays[i - 1]].startCol + 1;
+          endCol = Math.min(lastCol, cur.startCol + prevWidth - 1);
+        } else {
+          endCol = cur.startCol;
+        }
+      }
+      dayMap[d] = { startCol: cur.startCol, endCol: Math.max(cur.startCol, endCol) };
+    }
+    return { type: 'HORIZONTAL', dayMap: dayMap };
+  }
+
+  // 2. Cek tata letak VERTIKAL (tanggal pada kolom A, B, atau C mulai baris 2)
+  if (lastRow < 2) return null;
+  const checkCols = Math.min(3, lastCol);
+  const colRange = sheet.getRange(1, 1, lastRow, checkCols);
+  const colVals = colRange.getValues();
+  const colMerges = colRange.getMergedRanges();
+
+  // Ekspansi nilai merge vertikal
+  colMerges.forEach(function(m) {
+    const topVal = colVals[m.getRow() - 1][m.getColumn() - 1];
+    for (let r = m.getRow() - 1; r < m.getLastRow(); r++) {
+      for (let c = m.getColumn() - 1; c < m.getLastColumn(); c++) {
+        colVals[r][c] = topVal;
+      }
+    }
+  });
+
+  let bestCol = -1;
+  let bestColHits = 0;
+
+  for (let c = 0; c < checkCols; c++) {
+    let hits = 0;
+    for (let r = 1; r < lastRow; r++) {
+      if (parseSheetDayValue_(colVals[r][c], year, month) !== null) {
+        hits++;
+      }
+    }
+    if (hits > bestColHits) {
+      bestColHits = hits;
+      bestCol = c;
+    }
+  }
+
+  if (bestCol >= 0 && bestColHits >= 1) {
+    const rawRowsByDay = {};
+    for (let r = 1; r < lastRow; r++) {
+      const dayNum = parseSheetDayValue_(colVals[r][bestCol], year, month);
+      if (dayNum !== null) {
+        if (!rawRowsByDay[dayNum]) rawRowsByDay[dayNum] = [];
+        rawRowsByDay[dayNum].push(r + 1); // 1-based row
+      }
+    }
+
+    const dayMap = {};
+    Object.keys(rawRowsByDay).forEach(function(k) {
+      const rows = rawRowsByDay[k];
+      const blocks = [];
+      let start = rows[0];
+      let prev = rows[0];
+      for (let i = 1; i < rows.length; i++) {
+        if (rows[i] === prev + 1) {
+          prev = rows[i];
+        } else {
+          blocks.push({ startRow: start, numRows: prev - start + 1 });
+          start = rows[i];
+          prev = rows[i];
+        }
+      }
+      blocks.push({ startRow: start, numRows: prev - start + 1 });
+      dayMap[Number(k)] = blocks;
+    });
+
+    return { type: 'VERTICAL', dayMap: dayMap };
+  }
+
+  return null;
+}
+
+function parseSheetDayValue_(val, year, month) {
+  if (val === '' || val === null || val === undefined) return null;
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    if (year && val.getFullYear() !== Number(year)) return null;
+    if (month && (val.getMonth() + 1) !== Number(month)) return null;
+    return val.getDate();
+  }
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    if (Math.floor(val) === val && val >= 1 && val <= 31) return val;
+    return null;
+  }
+  const s = String(val).trim().toUpperCase();
+  const m = s.match(/^(?:TGL\.?\s*|TANGGAL\s*)?(\d{1,2})$/);
+  if (m) {
+    const n = parseInt(m[1], 10);
+    if (n >= 1 && n <= 31) return n;
+  }
+  return null;
+}
+
 function columnToLetter_(column) {
   let temp = '';
   let letter = '';
@@ -591,9 +1015,9 @@ function columnToLetter_(column) {
 }
 
 /**
- * ============================================================================
- * 2. FOLDER, BULAN & FILE (TAHUN > BULAN > FILE STORE)
- * ============================================================================
+- ============================================================================
+- 2. FOLDER, BULAN & FILE (TAHUN > BULAN > FILE STORE)
+- ============================================================================
  */
 function getAvailableYears_() {
   const set = {};
@@ -820,9 +1244,9 @@ function openStoreSpreadsheet_(fileInfo) {
 }
 
 /**
- * ============================================================================
- * 3. RULE ENGINE (SAMA UNTUK AUTO RECAP & AUTO FINDING)
- * ============================================================================
+- ============================================================================
+- 3. RULE ENGINE (SAMA UNTUK AUTO RECAP & AUTO FINDING)
+- ============================================================================
  */
 function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode) {
   const findings = [];
@@ -832,9 +1256,6 @@ function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode)
   const checkVar = (targetMode === 'ALL' || targetMode === 'BOTH' || targetMode === 'VARIANCE');
   const checkKit = (targetMode === 'ALL' || targetMode === 'KITCHEN');
 
-  // --------------------------------------------------------------------------
-  // A. SHEET PENYUSUTAN
-  // --------------------------------------------------------------------------
   if (checkPen) {
     const shPen = findSheetFlexible_(storeSs, "Penyusutan");
     if (shPen && shPen.getLastRow() >= 4) {
@@ -872,7 +1293,7 @@ function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode)
           const pct  = toPercentPointsOrNull_(penDisplay[r][pctCol], penData[r][pctCol]);
           const lamp = String(penData[r][lampCol] || "").trim();
 
-          if (lamp.indexOf("\u26AA") > -1) continue; // Pengecualian: lampu putih diabaikan
+          if (lamp.indexOf("\u26AA") > -1) continue;
           if (qty === null) continue;
 
           const isLampRed = lamp.indexOf("🔴") > -1;
@@ -885,8 +1306,6 @@ function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode)
           }
 
           if (isLampRed && pct !== null && Math.round(Math.abs(pct) * 100) / 100 === 100) continue;
-
-          // Pengecualian: merah + 0% tidak direkap
           if (isLampRed && pct === 0) continue;
 
           const isPlusAnomaly   = (qty > 0);
@@ -907,9 +1326,6 @@ function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode)
     }
   }
 
-  // --------------------------------------------------------------------------
-  // B. SHEET VARIANCE - USAGE
-  // --------------------------------------------------------------------------
   if (checkVar) {
     const shVar = findSheetFlexible_(storeSs, "Variance - Usage");
     if (shVar && shVar.getLastRow() >= 4) {
@@ -947,7 +1363,7 @@ function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode)
           const qty  = toNumberOrNull_(varData[r][qtyCol]);
           const lamp = String(varData[r][lampCol] || "").trim();
 
-          if (lamp.indexOf("\u26AA") > -1) continue; // Pengecualian: lampu putih diabaikan
+          if (lamp.indexOf("\u26AA") > -1) continue;
           if (qty === null) continue;
           if (sys === 0) continue;
 
@@ -966,9 +1382,6 @@ function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode)
     }
   }
 
-  // --------------------------------------------------------------------------
-  // C. SHEET KITCHEN SUPPLIES - SO (USAGE < 0 / MINUS)
-  // --------------------------------------------------------------------------
   if (checkKit) {
     const shKit = findSheetFlexible_(storeSs, "Kitchen Supplies - SO");
     if (shKit && shKit.getLastRow() >= 5) {
@@ -988,7 +1401,7 @@ function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode)
         }
 
         for (let d = startDay; d <= endDay; d++) {
-          const usageCol = 8 + (d - 1) * 3; // Kolom I (8), L (11), O (14), dst.
+          const usageCol = 8 + (d - 1) * 3;
           if (usageCol >= kitData[r].length) break;
 
           const usage = toNumberOrNull_(kitData[r][usageCol]);
@@ -1030,7 +1443,6 @@ function isVarianceAnomaly_(category, itemUpper, qty, lamp) {
       return false;
 
     case "CEMILAN":
-      // Berlaku positif & negatif (87.5 ke atas atau -87.5 ke bawah; 200 ke atas atau -200 ke bawah)
       if (itemUpper === "SINGKONG") return absQty >= 87.5;
       if (itemUpper === "KENTANG GORENG") return absQty >= 200;
       return (qty !== 0) && isLampRed;
@@ -1050,9 +1462,9 @@ function isVarianceAnomaly_(category, itemUpper, qty, lamp) {
 }
 
 /**
- * ============================================================================
- * 4. PEMETAAN ITEM SESUAI DATA VALIDATION KOLOM G MASTER FINDING
- * ============================================================================
+- ============================================================================
+- 4. PEMETAAN ITEM SESUAI DATA VALIDATION KOLOM G MASTER FINDING
+- ============================================================================
  */
 function getItemDropdownLookup_(sheet, col) {
   col = col || 7;
@@ -1214,9 +1626,9 @@ function resolveDropdownItem_(rawItem, findingSheet, category, dropdownInfo, uom
 }
 
 /**
- * ============================================================================
- * 5. HELPER FUNCTIONS (FILE .XLSX & PENULISAN BARIS AKTUAL)
- * ============================================================================
+- ============================================================================
+- 5. HELPER FUNCTIONS (FILE .XLSX & PENULISAN BARIS AKTUAL)
+- ============================================================================
  */
 function findSheetFlexible_(spreadsheet, targetName) {
   const sheets = spreadsheet.getSheets();
