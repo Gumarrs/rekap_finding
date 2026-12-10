@@ -185,8 +185,20 @@
     .confetti i{position:absolute;top:-14px;width:9px;height:14px;border-radius:2px;animation:fall 2.4s ease-in forwards}
     @keyframes fall{to{transform:translateY(560px) rotate(540deg);opacity:0}}
 
+    /* Loader: gelas terisi jus */
+    .loader{max-width:300px;padding:26px 22px 22px;text-align:center}
+    .loader svg{width:130px;height:174px;display:block;margin:0 auto 6px;overflow:visible}
+    .loader h3{font:800 19px/1.2 var(--head);margin:0 0 4px}
+    .loader p{margin:0;color:var(--muted);font-size:13px}
+    .loader .pct{font:800 13px var(--head);color:var(--pink);margin-top:8px;display:block}
+    .wave{animation:wave 1.1s linear infinite}
+    @keyframes wave{to{transform:translateX(-60px)}}
+    .bubble{animation:bub 1.8s ease-in infinite;opacity:0}
+    .bubble.b2{animation-delay:.6s}.bubble.b3{animation-delay:1.1s}
+    @keyframes bub{0%{transform:translateY(0);opacity:0}20%{opacity:.8}100%{transform:translateY(-70px);opacity:0}}
+
     @media(max-width:520px){.brand h1{font-size:30px}.stat b{font-size:22px}.go{padding:13px 18px}.banner{flex-wrap:wrap}.tabs{width:100%}.tab{flex:1;text-align:center}}
-    @media(prefers-reduced-motion:reduce){.skeleton,.spin,.dialog,.badge path,.confetti i{animation:none}.badge path{stroke-dashoffset:0}.confetti{display:none}}
+    @media(prefers-reduced-motion:reduce){.skeleton,.spin,.dialog,.badge path,.confetti i,.wave,.bubble{animation:none}.badge path{stroke-dashoffset:0}.confetti{display:none}}
   </style>
 </head>
 <body>
@@ -294,6 +306,40 @@
     <div class="bar-in">
       <div class="sum"><b id="sumMain">Belum ada store dipilih</b><span id="sumSub"></span></div>
       <button id="btnRun" class="go" type="button" disabled>Tulis finding</button>
+    </div>
+  </div>
+
+  <div id="loader" class="overlay" hidden>
+    <div class="dialog loader" role="status" aria-live="polite" aria-labelledby="lTitle">
+      <svg viewBox="0 0 130 174" aria-hidden="true">
+        <defs>
+          <clipPath id="glassClip"><path d="M22 28 L108 28 L97 150 Q96 160 86 160 L44 160 Q34 160 33 150 Z"/></clipPath>
+          <linearGradient id="juiceG" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#fb923c"/><stop offset="1" stop-color="#ea580c"/>
+          </linearGradient>
+        </defs>
+        <!-- sedotan -->
+        <path d="M78 6 L92 6 L84 120" fill="none" stroke="#db2777" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/>
+        <!-- badan gelas -->
+        <path d="M22 28 L108 28 L97 150 Q96 160 86 160 L44 160 Q34 160 33 150 Z" fill="#f5f3ff"/>
+        <g clip-path="url(#glassClip)">
+          <g id="juice" transform="translate(0,160)">
+            <g class="wave"><path d="M-60 0 Q-45 -8 -30 0 T0 0 T30 0 T60 0 T90 0 T120 0 T150 0 T180 0 L180 140 L-60 140 Z" fill="url(#juiceG)"/></g>
+            <circle class="bubble" cx="55" cy="90" r="3" fill="#fff"/>
+            <circle class="bubble b2" cx="75" cy="100" r="2.5" fill="#fff"/>
+            <circle class="bubble b3" cx="65" cy="95" r="2" fill="#fff"/>
+          </g>
+        </g>
+        <!-- kilau & garis gelas -->
+        <path d="M30 40 L37 140" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".7"/>
+        <path d="M22 28 L108 28 L97 150 Q96 160 86 160 L44 160 Q34 160 33 150 Z" fill="none" stroke="#7c3aed" stroke-width="3.5" stroke-linejoin="round"/>
+        <!-- irisan jeruk di bibir gelas -->
+        <circle cx="104" cy="28" r="14" fill="#fdba74" stroke="#ea580c" stroke-width="3"/>
+        <path d="M104 14 V42 M90 28 H118 M94 18 L114 38 M114 18 L94 38" stroke="#fff" stroke-width="1.5" opacity=".8"/>
+      </svg>
+      <h3 id="lTitle">Memproses...</h3>
+      <p id="lSub">Mohon tunggu</p>
+      <span class="pct" id="lPct">0%</span>
     </div>
   </div>
 
@@ -596,9 +642,10 @@
     const btn = $('btnRun'); btn.disabled = true;
     btn.innerHTML = ''; const sp = document.createElement('span'); sp.className = 'spin';
     btn.append(sp, document.createTextNode('Memindai ' + names.length + ' store'));
+    startLoader('Menulis finding...', 'Memindai ' + names.length + ' store, mohon tunggu');
     google.script.run
-      .withSuccessHandler(function (r) { finish(); showResult(Object.assign({mode: 'RECAP'}, r)); })
-      .withFailureHandler(function (e) { finish(); showError(errMsg(e)); })
+      .withSuccessHandler(function (r) { finish(); endLoader(function () { showResult(Object.assign({mode: 'RECAP'}, r)); }); })
+      .withFailureHandler(function (e) { abortLoader(); finish(); showError(errMsg(e)); })
       .runAutoFindingFromSidebar(payload);
   }
 
@@ -618,9 +665,10 @@
     const btn = $('btnRun'); btn.disabled = true;
     btn.innerHTML = ''; const sp = document.createElement('span'); sp.className = 'spin';
     btn.append(sp, document.createTextNode('Menyorot ' + names.length + ' store'));
+    startLoader('Menyorot temuan...', 'Memindai ' + names.length + ' store, mohon tunggu');
     google.script.run
-      .withSuccessHandler(function (r) { finish(); showResult(Object.assign({mode: 'FINDING'}, r)); })
-      .withFailureHandler(function (e) { finish(); showError(errMsg(e)); })
+      .withSuccessHandler(function (r) { finish(); endLoader(function () { showResult(Object.assign({mode: 'FINDING'}, r)); }); })
+      .withFailureHandler(function (e) { abortLoader(); finish(); showError(errMsg(e)); })
       .runAutoHighlightFromSidebar(payload);
   }
 
@@ -628,6 +676,54 @@
     running = false;
     $('btnRun').textContent = (activeTab === 'FINDING') ? 'Highlight temuan' : 'Tulis finding';
     updateSummary();
+  }
+
+  /* ---------- Loader (gelas terisi jus) ---------- */
+  const GLASS_TOP = 28, GLASS_BOTTOM = 160;
+  let loaderRaf = 0, loaderP = 0, loaderDone = false, loaderCb = null, loaderStart = 0;
+
+  function setJuice(p) {
+    const y = GLASS_BOTTOM - p * (GLASS_BOTTOM - GLASS_TOP + 6);
+    $('juice').setAttribute('transform', 'translate(0,' + y.toFixed(1) + ')');
+    $('lPct').textContent = Math.round(p * 100) + '%';
+  }
+
+  function startLoader(title, sub) {
+    cancelAnimationFrame(loaderRaf);
+    loaderP = 0; loaderDone = false; loaderCb = null;
+    $('lTitle').textContent = title; $('lSub').textContent = sub;
+    setJuice(0);
+    $('loader').hidden = false;
+    let last = performance.now();
+    (function tick(now) {
+      const dt = Math.min(64, now - last); last = now;
+      if (loaderDone) {
+        loaderP = Math.min(1, loaderP + dt / 700);       // selesai: isi sampai penuh
+        setJuice(loaderP);
+        if (loaderP >= 1) {
+          const cb = loaderCb; loaderCb = null;
+          setTimeout(function () { $('loader').hidden = true; if (cb) cb(); }, 450);
+          return;
+        }
+      } else {
+        loaderP += (0.92 - loaderP) * dt * 0.0006;      // merayap pelan ke ~92% sampai server selesai
+        setJuice(loaderP);
+      }
+      loaderRaf = requestAnimationFrame(tick);
+    })(last);
+  }
+
+  // Selesai: isi gelas sampai penuh, lalu panggil cb (menampilkan keterangan)
+  function endLoader(cb) {
+    if ($('loader').hidden) { if (cb) cb(); return; }
+    loaderCb = cb; loaderDone = true;
+  }
+
+  // Gagal: tutup loader langsung
+  function abortLoader() {
+    cancelAnimationFrame(loaderRaf);
+    loaderDone = false; loaderCb = null;
+    $('loader').hidden = true;
   }
 
   /* ---------- Result ---------- */

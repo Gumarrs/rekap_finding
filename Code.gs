@@ -427,6 +427,7 @@ function highlightStoreFindings_(storeSs, storeName, startDay, endDay, targetMod
           const pct  = toPercentPointsOrNull_(penDisplay[r][pctCol], penData[r][pctCol]);
           const lamp = String(penData[r][lampCol] || '').trim();
 
+          if (lamp.indexOf('\u26AA') > -1) continue; // Pengecualian: lampu putih diabaikan
           if (qty === null) continue;
 
           const isLampRed = lamp.indexOf('🔴') > -1;
@@ -505,6 +506,7 @@ function highlightStoreFindings_(storeSs, storeName, startDay, endDay, targetMod
           const qty  = toNumberOrNull_(varData[r][qtyCol]);
           const lamp = String(varData[r][lampCol] || '').trim();
 
+          if (lamp.indexOf('\u26AA') > -1) continue; // Pengecualian: lampu putih diabaikan
           if (qty === null) continue;
           if (sys === 0) continue; // Aturan Auto Red: System = 0.00 diabaikan
 
@@ -870,6 +872,7 @@ function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode)
           const pct  = toPercentPointsOrNull_(penDisplay[r][pctCol], penData[r][pctCol]);
           const lamp = String(penData[r][lampCol] || "").trim();
 
+          if (lamp.indexOf("\u26AA") > -1) continue; // Pengecualian: lampu putih diabaikan
           if (qty === null) continue;
 
           const isLampRed = lamp.indexOf("🔴") > -1;
@@ -944,6 +947,7 @@ function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode)
           const qty  = toNumberOrNull_(varData[r][qtyCol]);
           const lamp = String(varData[r][lampCol] || "").trim();
 
+          if (lamp.indexOf("\u26AA") > -1) continue; // Pengecualian: lampu putih diabaikan
           if (qty === null) continue;
           if (sys === 0) continue;
 
