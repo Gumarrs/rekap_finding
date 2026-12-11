@@ -102,6 +102,9 @@
     .hl-swatch{flex:none;width:14px;height:14px;border-radius:4px;background:#ea4335;box-shadow:0 1px 3px rgba(0,0,0,.2)}
     .lock-info{display:flex;align-items:center;gap:8px;margin:0 0 12px;padding:9px 12px;border-radius:12px;background:var(--indigo-s);border:1px solid rgba(79,70,229,.25);color:#312e81;font-size:12.5px;font-weight:500}
 
+    .status-info{display:flex;align-items:flex-start;gap:8px;margin:0 0 12px;padding:9px 12px;border-radius:12px;background:var(--teal-s);border:1px solid rgba(8,145,178,.3);color:#155e75;font-size:12.5px;font-weight:500}
+    .status-info ul{margin:4px 0 0;padding-left:16px}
+
     .pillrow{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
     .pill{border:0;background:var(--cs);color:var(--c);border-radius:999px;padding:6px 13px;font-size:12.5px;font-weight:700;cursor:pointer}
     .pill:hover:not(:disabled){filter:brightness(.96);box-shadow:inset 0 0 0 2px var(--c)}
@@ -161,6 +164,7 @@
     .sum span{display:block;color:var(--muted);font-size:12.5px}
     .go{display:inline-flex;align-items:center;gap:9px;border:0;border-radius:14px;background:linear-gradient(110deg,#2563eb,#0891b2 70%,#22d3ee);color:#fff;font-weight:750;font-size:15px;padding:13px 26px;cursor:pointer;white-space:nowrap;box-shadow:0 8px 18px rgba(8,145,178,.32)}
     .go.hl-mode{background:linear-gradient(110deg,#dc2626,#ea4335 65%,#ea580c);box-shadow:0 8px 18px rgba(234,67,53,.3)}
+    .go.status-mode{background:linear-gradient(110deg,#0891b2,#059669 75%,#22c55e);box-shadow:0 8px 18px rgba(5,150,105,.3)}
     .go.lock-mode{background:linear-gradient(110deg,#4338ca,#6d28d9 70%,#0891b2);box-shadow:0 8px 18px rgba(79,70,229,.3)}
     .go.unlock-mode{background:linear-gradient(110deg,#0d9488,#16a34a 75%,#22c55e);box-shadow:0 8px 18px rgba(13,148,136,.28)}
     .go:hover:not(:disabled){filter:brightness(1.07)}
@@ -225,7 +229,8 @@
       <nav class="tabs" role="tablist" aria-label="Menu ARFI">
         <button id="tabRecap" class="tab active" type="button" role="tab" aria-selected="true" data-tab="RECAP"><span class="t-idx">1.</span>Auto Recap</button>
         <button id="tabFinding" class="tab" type="button" role="tab" aria-selected="false" data-tab="FINDING"><span class="t-idx">2.</span>Auto Finding</button>
-        <button id="tabLock" class="tab" type="button" role="tab" aria-selected="false" data-tab="LOCK"><span class="t-idx">3.</span>Auto Lock</button>
+        <button id="tabStatus" class="tab" type="button" role="tab" aria-selected="false" data-tab="STATUS"><span class="t-idx">3.</span>Auto Update Status</button>
+        <button id="tabLock" class="tab" type="button" role="tab" aria-selected="false" data-tab="LOCK"><span class="t-idx">4.</span>Auto Lock</button>
       </nav>
     </div>
   </header>
@@ -313,6 +318,17 @@
           <div id="hlInfo" class="hl-info" hidden>
             <span class="hl-swatch" aria-hidden="true"></span>
             <span>Sel temuan di file Data Analysis akan diwarnai <b>#ea4335</b> (Variance: <b>QTY</b> · Penyusutan: <b>QTY &amp; %</b> · Kitchen SO: <b>USAGE minus</b>).</span>
+          </div>
+
+          <div id="statusInfo" class="status-info" hidden>
+            <span aria-hidden="true">&#128260;</span>
+            <span><b>Auto Update Status</b> membaca temuan di REGION 1 &amp; 2 yang berstatus On Progress / Not Clear, lalu membandingkannya dengan data terbaru di Data Analysis:
+              <ul>
+                <li>Belum lewat due date &amp; masih temuan: <b>Not Clear</b></li>
+                <li>Belum lewat due date &amp; sudah bersih: <b>Clear</b> + <b>On Time</b></li>
+                <li>Sudah lewat due date: <b>Clear</b> + <b>Over Due</b></li>
+              </ul>
+            </span>
           </div>
 
           <div id="lockInfo" class="lock-info" hidden>
@@ -408,7 +424,7 @@
 <script>
   const $ = id => document.getElementById(id);
   const FALLBACK_SHEETS = ['Daily - SO', 'In, TITO', 'Waste - Management', 'Penyusutan', 'Variance - Usage', 'Kitchen Supplies - SO'];
-  let activeTab = 'RECAP'; // 'RECAP' | 'FINDING' | 'LOCK'
+  let activeTab = 'RECAP'; // 'RECAP' | 'FINDING' | 'STATUS' | 'LOCK'
   let allStores = [], unmatched = [], availableSheets = FALLBACK_SHEETS.slice();
   let selected = {}, selectedSheets = {}, current = null, reqId = 0, running = false, emptyMsg = '', lastResult = null;
 
@@ -459,9 +475,12 @@
   function syncTabUI() {
     const isRecap = (activeTab === 'RECAP');
     const isFinding = (activeTab === 'FINDING');
+    const isStatus = (activeTab === 'STATUS');
     const isLock = (activeTab === 'LOCK');
     const lockAction = currentValue('lockAction') || 'LOCK';
 
+    $('tabStatus').classList.toggle('active', isStatus);
+    $('tabStatus').setAttribute('aria-selected', String(isStatus));
     $('tabRecap').classList.toggle('active', isRecap);
     $('tabRecap').setAttribute('aria-selected', String(isRecap));
     $('tabFinding').classList.toggle('active', isFinding);
@@ -475,6 +494,7 @@
     $('cardLockAction').hidden = !isLock;
 
     $('hlInfo').hidden = !isFinding;
+    $('statusInfo').hidden = !isStatus;
     $('lockInfo').hidden = !isLock;
 
     $('subDate').textContent = isLock
@@ -489,7 +509,7 @@
 
     // Penomoran langkah rapi per tab
     $('numPeriod').textContent = '1';
-    if (isFinding) {
+    if (isFinding || isStatus) {
       $('numMode').textContent = '2';
       $('numDate').textContent = '3';
       $('numStore').textContent = '4';
@@ -507,11 +527,13 @@
 
     const btn = $('btnRun');
     btn.classList.toggle('hl-mode', isFinding);
+    btn.classList.toggle('status-mode', isStatus);
     btn.classList.toggle('lock-mode', isLock && lockAction === 'LOCK');
     btn.classList.toggle('unlock-mode', isLock && lockAction === 'UNLOCK');
 
     if (!running) {
       if (isFinding) btn.textContent = 'Highlight temuan';
+      else if (isStatus) btn.textContent = 'Update status';
       else if (isLock) btn.textContent = (lockAction === 'LOCK') ? 'Kunci sheet' : 'Buka kunci';
       else btn.textContent = 'Tulis finding';
     }
@@ -519,7 +541,7 @@
 
   function syncNotices() {
     if (!current) return;
-    const msg = (activeTab === 'RECAP') ? (current.warning || '') : (current.dataWarning || '');
+    const msg = (activeTab === 'RECAP' || activeTab === 'STATUS') ? (current.warning || '') : (current.dataWarning || '');
     if (msg) showNotice(msg); else $('notice').hidden = true;
     emptyMsg = msg || 'Tidak ada store untuk periode ini.';
   }
@@ -657,7 +679,7 @@
       box.appendChild(e); return;
     }
 
-    const isRecap = (activeTab === 'RECAP');
+    const isRecap = (activeTab === 'RECAP' || activeTab === 'STATUS');
     list.forEach(function (st) {
       const tile = document.createElement('label');
       tile.className = 'tile ' + (st.region === 'REGION 1' ? 'r1' : st.region === 'REGION 2' ? 'r2' : 'r0') + (selected[st.name] ? ' on' : '');
@@ -710,6 +732,7 @@
     const mName = $('month').selectedOptions.length ? $('month').selectedOptions[0].textContent.replace(/\s*\(.*\)$/, '') : '';
     const isRecap = (activeTab === 'RECAP');
     const isFinding = (activeTab === 'FINDING');
+    const isStatus = (activeTab === 'STATUS');
     const isLock = (activeTab === 'LOCK');
     const lockAction = currentValue('lockAction') || 'LOCK';
 
@@ -723,11 +746,11 @@
       $('sumSub').textContent = 'Auto Lock (' + actLabel + ') · Tanggal ' + a + (a === b ? '' : ' sampai ' + b) + ' · ' + mName + ' ' + $('year').value;
     } else {
       $('sumMain').textContent = n ? n + ' store dipilih' : 'Pilih store dulu';
-      $('sumSub').textContent = (isFinding ? 'Auto Finding · ' : 'Auto Recap · ') + 'Tanggal ' + a + (a === b ? '' : ' sampai ' + b) + ' · ' + mName + ' ' + $('year').value;
+      $('sumSub').textContent = (isFinding ? 'Auto Finding · ' : isStatus ? 'Auto Update Status · ' : 'Auto Recap · ') + 'Tanggal ' + a + (a === b ? '' : ' sampai ' + b) + ' · ' + mName + ' ' + $('year').value;
     }
 
     const note = $('regionNote');
-    if (isRecap && currentValue('targetSheet') === 'AUTO') {
+    if (isRecap && !isStatus && currentValue('targetSheet') === 'AUTO') {
       const noRegion = names.filter(function (nm) {
         const s = allStores.find(function (x) { return x.name === nm; });
         return s && !s.region;
@@ -747,6 +770,8 @@
         $('btnRun').disabled = (n === 0 || shCount === 0);
       } else if (isFinding) {
         $('btnRun').disabled = (n === 0);
+      } else if (isStatus) {
+        $('btnRun').disabled = !(current && current.findingFileId) || n === 0;
       } else {
         $('btnRun').disabled = !(current && current.findingFileId) || n === 0;
       }
@@ -757,6 +782,7 @@
   function handleRunClick() {
     if (activeTab === 'FINDING') runHighlight();
     else if (activeTab === 'LOCK') runLock();
+    else if (activeTab === 'STATUS') runStatus();
     else runFinding();
   }
 
@@ -814,6 +840,29 @@
       .withSuccessHandler(function (r) { finish(); endLoader(function () { showResult(Object.assign({mode: 'FINDING'}, r)); }); })
       .withFailureHandler(function (e) { abortLoader(); finish(); showError(errMsg(e)); })
       .runAutoHighlightFromSidebar(payload);
+  }
+
+  function runStatus() {
+    hideMessages();
+    $('banner').hidden = true;
+    const names = Object.keys(selected);
+    if (!validateInputs(names)) return;
+
+    const payload = {
+      year: $('year').value, month: $('month').value, selectedStores: names,
+      startDay: $('startDay').value, endDay: $('endDay').value,
+      targetMode: currentValue('targetMode')
+    };
+
+    running = true;
+    const btn = $('btnRun'); btn.disabled = true;
+    btn.innerHTML = ''; const sp = document.createElement('span'); sp.className = 'spin';
+    btn.append(sp, document.createTextNode('Memperbarui ' + names.length + ' store'));
+    startLoader('Memperbarui status...', 'Membandingkan ' + names.length + ' store, mohon tunggu');
+    google.script.run
+      .withSuccessHandler(function (r) { finish(); endLoader(function () { showResult(Object.assign({mode: 'STATUS'}, r)); }); })
+      .withFailureHandler(function (e) { abortLoader(); finish(); showError(errMsg(e)); })
+      .runAutoUpdateStatusFromSidebar(payload);
   }
 
   function runLock() {
@@ -903,7 +952,12 @@
   /* ---------- Result ---------- */
   function showResult(r) {
     lastResult = r;
-    if (r.mode === 'FINDING') {
+    if (r.mode === 'STATUS') {
+      const tc = r.totalChanged || 0;
+      $('bannerText').textContent = tc
+        ? tc + ' status diperbarui (' + r.month + ' ' + r.year + ')'
+        : 'Pemeriksaan selesai, tidak ada status yang berubah (' + r.month + ' ' + r.year + ')';
+    } else if (r.mode === 'FINDING') {
       const totalCells = r.totalCells || 0;
       $('bannerText').textContent = totalCells
         ? totalCells + ' sel temuan di-highlight #ea4335 (' + r.month + ' ' + r.year + ')'
@@ -926,6 +980,7 @@
 
   function openDialog(r, celebrate) {
     const isFinding = (r.mode === 'FINDING');
+    const isStatus = (r.mode === 'STATUS');
     const isLock = (r.mode === 'LOCK');
     const hasWarn = r.missingFiles && r.missingFiles.length;
     const badge = $('dBadge');
@@ -934,7 +989,41 @@
     const stat3Box = $('dStat3Box');
     const notes = $('dNotes'); notes.innerHTML = '';
 
-    if (isLock) {
+    if (isStatus) {
+      const tc = r.totalChanged || 0;
+      badge.className = 'badge' + (tc === 0 ? ' info' : (hasWarn ? ' note' : ''));
+      $('dTitle').textContent = tc > 0 ? tc + ' status berhasil diperbarui' : 'Tidak ada status yang berubah';
+      $('dSub').textContent = r.month + ' ' + r.year + ' · tanggal ' + r.startDay + (r.startDay === r.endDay ? '' : ' sampai ' + r.endDay) + ' · ' + (r.checkedRows || 0) + ' baris diperiksa';
+
+      statsGrid.classList.add('cols4');
+      stat3Box.hidden = false;
+      $('dStat0').textContent = r.toNotClear || 0;
+      $('dStat0Lbl').textContent = 'Not Clear';
+      $('dStat1').textContent = r.toClearOnTime || 0;
+      $('dStat1Lbl').textContent = 'Clear · On Time';
+      $('dStat2').textContent = r.toClearOverdue || 0;
+      $('dStat2Lbl').textContent = 'Clear · Over Due';
+      $('dStat3').textContent = r.unchanged || 0;
+      $('dStat3Lbl').textContent = 'Tetap Not Clear';
+
+      if (hasWarn) {
+        const d = detailBlock('Perlu diperiksa (' + r.missingFiles.length + ')', r.missingFiles, true);
+        d.className = 'warnbox';
+        notes.appendChild(d);
+      }
+      if (r.storeDetails && r.storeDetails.length) {
+        notes.appendChild(detailBlock('Rincian per store (' + r.storeDetails.length + ')', r.storeDetails, true));
+      }
+
+      if (current && current.findingFileId) {
+        open.href = 'https://docs.google.com/spreadsheets/d/' + current.findingFileId + '/edit';
+        open.hidden = false;
+      } else {
+        open.hidden = true;
+      }
+      const box = $('confetti'); box.innerHTML = '';
+      if (celebrate && tc > 0) confetti(box);
+    } else if (isLock) {
       const isLocking = (r.lockAction === 'LOCK');
       const cnt = r.rangesAffected || 0;
       badge.className = 'badge' + (cnt === 0 ? ' info' : (hasWarn ? ' note' : ''));

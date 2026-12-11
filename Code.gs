@@ -593,6 +593,231 @@ function highlightStoreFindings_(storeSs, storeName, startDay, endDay, targetMod
 
 /**
 - ============================================================================
+- 1B-2. AUTO UPDATE STATUS - PERBARUI STATUS FINDING (ON PROGRESS / NOT CLEAR)
+- Aturan:
+-   Lewat due date           -> Clear + Over Due
+-   Belum lewat, masih temuan -> Not Clear
+-   Belum lewat, sudah bersih -> Clear + On Time
+- Rule temuan memakai collectStoreFindings_ yang sama dengan Auto Recap.
+- ============================================================================
+ */
+function runAutoUpdateStatusFromSidebar(payload) {
+  payload = payload || {};
+  const year = String(payload.year || '').trim();
+  const month = Number(payload.month);
+  const selectedStores = Array.isArray(payload.selectedStores) ? payload.selectedStores : [];
+  const startDay = parseInt(payload.startDay, 10);
+  const endDay = parseInt(payload.endDay, 10);
+  const targetMode = String(payload.targetMode || 'ALL').toUpperCase();
+
+  if (!/^20\d{2}$/.test(year)) throw new Error('Tahun tidak valid.');
+  if (!(month >= 1 && month <= 12)) throw new Error('Bulan tidak valid.');
+  if (!selectedStores.length) throw new Error('Pilih minimal 1 store terlebih dahulu.');
+  const daysInMonth = new Date(Number(year), month, 0).getDate();
+  if (isNaN(startDay) || isNaN(endDay) || startDay < 1 || endDay > daysInMonth || startDay > endDay) {
+    throw new Error('Rentang tanggal tidak valid. Bulan terpilih memiliki ' + daysInMonth + ' hari.');
+  }
+  if (VALID_MODES.indexOf(targetMode) < 0) throw new Error('Mode pemeriksaan tidak valid.');
+
+  return executeAutoUpdateStatus(year, month, startDay, endDay, selectedStores, targetMode);
+}
+
+function executeAutoUpdateStatus(year, month, startDay, endDay, targetStores, targetMode) {
+  const sourceMonthFolders = findMonthFolders_(AUTO_FINDING_CFG.DATA_ANALYSIS_ROOT_ID, year, month);
+  if (!sourceMonthFolders.length) throw new Error('Folder Data Analysis untuk ' + monthLabel_(month) + ' ' + year + ' tidak ditemukan. Periksa struktur folder Tahun > Bulan.');
+  const findingInfo = findMonthlyFindingFile_(year, month);
+  if (!findingInfo) throw new Error('File Finding bulanan ' + monthLabel_(month) + ' ' + year + ' tidak ditemukan di folder Finding/' + year + '.');
+
+  const masterSs = SpreadsheetApp.openById(findingInfo.id);
+  const built = buildStoreEntries_(sourceMonthFolders, buildStoreRegionMap_(masterSs));
+  const entryByName = {};
+  built.entries.forEach(function(e) { entryByName[e.name] = e; });
+
+  const storesToProcess = targetStores.map(function(s) { return String(s || '').trim().toUpperCase(); })
+    .filter(function(s) { return !!entryByName[s]; });
+  if (!storesToProcess.length) throw new Error('Store yang dipilih tidak ditemukan di folder Data Analysis bulan ini. Muat ulang daftar store.');
+  const storeSet = {};
+  storesToProcess.forEach(function(s) { storeSet[s] = true; });
+
+  const regionSheets = {'REGION 1': masterSs.getSheetByName('REGION 1'), 'REGION 2': masterSs.getSheetByName('REGION 2')};
+  if (!regionSheets['REGION 1'] || !regionSheets['REGION 2']) throw new Error("File Finding harus memiliki sheet 'REGION 1' dan 'REGION 2'.");
+
+  // Sheet finding yang ikut diperiksa sesuai pilihan mode
+  const allowedFindingSheets = {};
+  const dataSheetNameByFinding = {};
+  if (targetMode === 'ALL' || targetMode === 'BOTH' || targetMode === 'PENYUSUTAN') {
+    allowedFindingSheets['PENYUSUTAN'] = true; dataSheetNameByFinding['PENYUSUTAN'] = 'Penyusutan';
+  }
+  if (targetMode === 'ALL' || targetMode === 'BOTH' || targetMode === 'VARIANCE') {
+    allowedFindingSheets['ANALYSIS USAGE'] = true; dataSheetNameByFinding['ANALYSIS USAGE'] = 'Variance - Usage';
+  }
+  if (targetMode === 'ALL' || targetMode === 'KITCHEN') {
+    allowedFindingSheets['KITCHEN SUPPLIES SO'] = true; dataSheetNameByFinding['KITCHEN SUPPLIES SO'] = 'Kitchen Supplies - SO';
+  }
+
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const warnings = [];
+  const dropdown = {};
+  Object.keys(regionSheets).forEach(function(rg) {
+    dropdown[rg] = {
+      item: getItemDropdownLookup_(regionSheets[rg]),
+      status: getItemDropdownLookup_(regionSheets[rg], 8),
+      flag: getItemDropdownLookup_(regionSheets[rg], 9)
+    };
+  });
+
+  // 1) Kumpulkan baris finding yang berstatus On Progress / Not Clear
+  const rowsByStore = {};
+  let checkedRows = 0;
+  Object.keys(regionSheets).forEach(function(rg) {
+    const sh = regionSheets[rg];
+    const last = findLastFilledDataRow_(sh);
+    if (last < 2) return;
+    const vals = sh.getRange(2, 1, last - 1, 10).getValues();
+    vals.forEach(function(r, i) {
+      const item = String(r[6] || '').trim();
+      if (!item) return;
+      const store = String(r[3] || '').trim().toUpperCase();
+      if (!storeSet[store]) return;
+      const day = (r[0] instanceof Date && !isNaN(r[0])) ? r[0].getDate() : parseInt(r[0], 10);
+      if (isNaN(day) || day < startDay || day > endDay) return;
+      const fsKey = normalizeKey_(r[5]);
+      if (!allowedFindingSheets[fsKey]) return;
+      const st = normalizeKey_(r[7]);
+      if (st !== 'ON PROGRESS' && st !== 'NOT CLEAR') return;
+
+      let due = null;
+      if (r[2] instanceof Date && !isNaN(r[2])) {
+        due = new Date(r[2].getFullYear(), r[2].getMonth(), r[2].getDate());
+      } else {
+        const dn = parseInt(r[2], 10);
+        if (!isNaN(dn)) due = new Date(Number(year), Number(month) - 1, dn);
+      }
+      if (!due) { warnings.push(store + ' Tgl ' + day + ': "' + item + '" due date kosong/tidak terbaca, dilewati'); return; }
+
+      checkedRows++;
+      (rowsByStore[store] = rowsByStore[store] || []).push({
+        region: rg, sheetRow: i + 2, day: day, store: store, item: item,
+        key: [day, store, fsKey, normalizeKey_(r[4]), normalizeKey_(item)].join('|'),
+        fsKey: fsKey, status: st, overdue: todayStart.getTime() > due.getTime()
+      });
+    });
+  });
+
+  // 2) Tentukan status baru tiap baris
+  const updates = [];
+  let toNotClear = 0, toOnTime = 0, toOverdue = 0, unchanged = 0, processedCount = 0;
+  const storeDetails = [];
+
+  Object.keys(rowsByStore).forEach(function(storeName) {
+    const rows = rowsByStore[storeName];
+    const entry = entryByName[storeName];
+    const counts = {nc: 0, ot: 0, od: 0};
+    const needData = rows.some(function(x) { return !x.overdue; });
+
+    let thresholdByRegion = null;
+    let sheetOk = {};
+    if (needData) {
+      let opened = null;
+      try {
+        opened = openStoreSpreadsheet_(entry.info);
+        if (!opened || !opened.ss) {
+          warnings.push(storeName + ' (gagal membuka file; baris yang belum lewat due date dilewati. XLSX memerlukan Drive API)');
+        } else {
+          const out = collectStoreFindings_(opened.ss, storeName, startDay, endDay, targetMode);
+          Object.keys(dataSheetNameByFinding).forEach(function(k) {
+            sheetOk[k] = !!findSheetFlexible_(opened.ss, dataSheetNameByFinding[k]);
+            if (!sheetOk[k]) warnings.push(storeName + ' (sheet "' + dataSheetNameByFinding[k] + '" tidak ditemukan, baris terkait yang belum lewat due date dilewati)');
+          });
+          thresholdByRegion = {};
+          Object.keys(regionSheets).forEach(function(rg) {
+            const set = {};
+            out.findings.forEach(function(f) {
+              const resolved = resolveDropdownItem_(f.rawItem, f.findingSheet, f.category, dropdown[rg].item, f.uom);
+              if (!resolved) return;
+              set[[f.dataDate, storeName, normalizeKey_(f.findingSheet), normalizeKey_(f.klasifikasi), normalizeKey_(resolved)].join('|')] = true;
+            });
+            thresholdByRegion[rg] = set;
+          });
+          processedCount++;
+        }
+      } catch (err) {
+        thresholdByRegion = null;
+        warnings.push(storeName + ' (error: ' + err.message + ')');
+      } finally {
+        if (opened && opened.tempId) { try { DriveApp.getFileById(opened.tempId).setTrashed(true); } catch (e) {} }
+      }
+    }
+
+    rows.forEach(function(x) {
+      let newStatus, flag = null;
+      if (x.overdue) {
+        newStatus = 'Clear'; flag = 'Over Due';
+      } else {
+        if (!thresholdByRegion || !sheetOk[x.fsKey]) return; // data tidak terbaca, jangan ubah
+        if (thresholdByRegion[x.region][x.key]) newStatus = 'Not Clear';
+        else { newStatus = 'Clear'; flag = 'On Time'; }
+      }
+      if (newStatus === 'Not Clear' && x.status === 'NOT CLEAR') { unchanged++; return; }
+
+      const dd = dropdown[x.region];
+      const statusOut = resolveColumnValue_(newStatus, dd.status);
+      const flagOut = flag ? resolveColumnValue_(flag, dd.flag) : null;
+      if (statusOut === null || (flag && flagOut === null)) {
+        warnings.push(storeName + ' Tgl ' + x.day + ': nilai "' + (statusOut === null ? newStatus : flag) + '" tidak ada di dropdown ' + x.region + ' (kolom ' + (statusOut === null ? 'H' : 'I') + ')');
+        return;
+      }
+      updates.push({sheet: regionSheets[x.region], row: x.sheetRow, status: statusOut, flag: flagOut});
+      if (newStatus === 'Not Clear') { toNotClear++; counts.nc++; }
+      else if (flag === 'On Time') { toOnTime++; counts.ot++; }
+      else { toOverdue++; counts.od++; }
+    });
+
+    const changed = counts.nc + counts.ot + counts.od;
+    if (changed > 0) {
+      const parts = [];
+      if (counts.nc) parts.push(counts.nc + ' Not Clear');
+      if (counts.ot) parts.push(counts.ot + ' Clear On Time');
+      if (counts.od) parts.push(counts.od + ' Clear Over Due');
+      storeDetails.push(storeName + ': ' + changed + ' baris (' + parts.join(', ') + ')');
+    }
+  });
+
+  // 3) Tulis ke sheet Finding (hanya kolom H, dan I bila Clear)
+  const grouped = {};
+  updates.forEach(function(u) {
+    const id = u.sheet.getName();
+    (grouped[id] = grouped[id] || {sheet: u.sheet, one: [], two: []})[u.flag ? 'two' : 'one'].push(u);
+  });
+  Object.keys(grouped).forEach(function(id) {
+    const g = grouped[id];
+    [['one', 1], ['two', 2]].forEach(function(p) {
+      const list = g[p[0]].sort(function(a, b) { return a.row - b.row; });
+      let i = 0;
+      while (i < list.length) {
+        let j = i;
+        while (j + 1 < list.length && list[j + 1].row === list[j].row + 1) j++;
+        const block = list.slice(i, j + 1).map(function(u) { return p[1] === 1 ? [u.status] : [u.status, u.flag]; });
+        g.sheet.getRange(list[i].row, 8, block.length, p[1]).setValues(block);
+        i = j + 1;
+      }
+    });
+  });
+  SpreadsheetApp.flush();
+
+  return {
+    year: year, month: monthLabel_(month), findingFileName: findingInfo.name,
+    processedCount: processedCount, selectedCount: storesToProcess.length,
+    startDay: startDay, endDay: endDay, checkedRows: checkedRows,
+    toNotClear: toNotClear, toClearOnTime: toOnTime, toClearOverdue: toOverdue, unchanged: unchanged,
+    totalChanged: toNotClear + toOnTime + toOverdue,
+    storeDetails: storeDetails, missingFiles: warnings
+  };
+}
+
+/**
+- ============================================================================
 - 1C. AUTO LOCK - KUNCI / BUKA KUNCI BARIS & KOLOM TANGGAL DI FILE STORE
 - ============================================================================
  */
