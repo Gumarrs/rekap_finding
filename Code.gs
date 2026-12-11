@@ -1318,7 +1318,7 @@ function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode)
               findingSheet: "PENYUSUTAN",
               rawItem: rawItem,
               category: penCategory,
-              status: "NOT CLEAR"
+              status: "On Progress"
             });
           }
         }
@@ -1374,7 +1374,7 @@ function collectStoreFindings_(storeSs, storeName, startDay, endDay, targetMode)
               findingSheet: "ANALYSIS - USAGE",
               rawItem: rawItem,
               category: currentCategory,
-              status: "NOT CLEAR"
+              status: "On Progress"
             });
           }
         }
