@@ -595,9 +595,10 @@ function highlightStoreFindings_(storeSs, storeName, startDay, endDay, targetMod
 - ============================================================================
 - 1B-2. AUTO UPDATE STATUS - PERBARUI STATUS FINDING (ON PROGRESS / NOT CLEAR)
 - Aturan:
--   Lewat due date           -> Clear + Over Due
--   Belum lewat, masih temuan -> Not Clear
--   Belum lewat, sudah bersih -> Clear + On Time
+-   Semua baris dicek ulang ke data store (tanpa menulis ulang rekap), sesuai filter:
+-   Masih masuk threshold/batasan            -> Not Clear
+-   Sudah tidak masuk threshold, belum due    -> Clear + On Time
+-   Sudah tidak masuk threshold, lewat due    -> Clear + Over Due
 - Rule temuan memakai collectStoreFindings_ yang sama dengan Auto Recap.
 - ============================================================================
  */
@@ -714,7 +715,7 @@ function executeAutoUpdateStatus(year, month, startDay, endDay, targetStores, ta
     const rows = rowsByStore[storeName];
     const entry = entryByName[storeName];
     const counts = {nc: 0, ot: 0, od: 0};
-    const needData = rows.some(function(x) { return !x.overdue; });
+    const needData = rows.length > 0; // semua baris dicek ulang, termasuk yang sudah lewat due date
 
     let thresholdByRegion = null;
     let sheetOk = {};
@@ -723,12 +724,12 @@ function executeAutoUpdateStatus(year, month, startDay, endDay, targetStores, ta
       try {
         opened = openStoreSpreadsheet_(entry.info);
         if (!opened || !opened.ss) {
-          warnings.push(storeName + ' (gagal membuka file; baris yang belum lewat due date dilewati. XLSX memerlukan Drive API)');
+          warnings.push(storeName + ' (gagal membuka file; baris dilewati. XLSX memerlukan Drive API)');
         } else {
           const out = collectStoreFindings_(opened.ss, storeName, startDay, endDay, targetMode);
           Object.keys(dataSheetNameByFinding).forEach(function(k) {
             sheetOk[k] = !!findSheetFlexible_(opened.ss, dataSheetNameByFinding[k]);
-            if (!sheetOk[k]) warnings.push(storeName + ' (sheet "' + dataSheetNameByFinding[k] + '" tidak ditemukan, baris terkait yang belum lewat due date dilewati)');
+            if (!sheetOk[k]) warnings.push(storeName + ' (sheet "' + dataSheetNameByFinding[k] + '" tidak ditemukan, baris terkait dilewati)');
           });
           thresholdByRegion = {};
           Object.keys(regionSheets).forEach(function(rg) {
@@ -752,12 +753,12 @@ function executeAutoUpdateStatus(year, month, startDay, endDay, targetStores, ta
 
     rows.forEach(function(x) {
       let newStatus, flag = null;
-      if (x.overdue) {
-        newStatus = 'Clear'; flag = 'Over Due';
+      if (!thresholdByRegion || !sheetOk[x.fsKey]) return; // data tidak terbaca, jangan ubah
+      if (thresholdByRegion[x.region][x.key]) {
+        newStatus = 'Not Clear';                       // masih masuk threshold
       } else {
-        if (!thresholdByRegion || !sheetOk[x.fsKey]) return; // data tidak terbaca, jangan ubah
-        if (thresholdByRegion[x.region][x.key]) newStatus = 'Not Clear';
-        else { newStatus = 'Clear'; flag = 'On Time'; }
+        newStatus = 'Clear';                           // sudah tidak masuk threshold
+        flag = x.overdue ? 'Over Due' : 'On Time';     // lewat due date -> Over Due, belum -> On Time
       }
       if (newStatus === 'Not Clear' && x.status === 'NOT CLEAR') { unchanged++; return; }
 
