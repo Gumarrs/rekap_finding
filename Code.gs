@@ -221,10 +221,10 @@ function executeAutoFinding(year, month, startDay, endDay, targetStores, targetM
 
   cleanupOrphanBlankItemRows_(sheetR1);
   cleanupOrphanBlankItemRows_(sheetR2);
-  const dropdownLookup = {'REGION 1':getItemDropdownLookup_(sheetR1),'REGION 2':getItemDropdownLookup_(sheetR2)};
+  const dropdownLookup = {'REGION 1':getRecapDropdownLookup_(sheetR1, 7),'REGION 2':getRecapDropdownLookup_(sheetR2, 7)};
   const colLookup = {
-    'REGION 1':{E:getItemDropdownLookup_(sheetR1, 5), F:getItemDropdownLookup_(sheetR1, 6), H:getItemDropdownLookup_(sheetR1, 8)},
-    'REGION 2':{E:getItemDropdownLookup_(sheetR2, 5), F:getItemDropdownLookup_(sheetR2, 6), H:getItemDropdownLookup_(sheetR2, 8)}
+    'REGION 1':{E:getRecapDropdownLookup_(sheetR1, 5), F:getRecapDropdownLookup_(sheetR1, 6), H:getRecapDropdownLookup_(sheetR1, 8)},
+    'REGION 2':{E:getRecapDropdownLookup_(sheetR2, 5), F:getRecapDropdownLookup_(sheetR2, 6), H:getRecapDropdownLookup_(sheetR2, 8)}
   };
   const existingKeys = {'REGION 1':getExistingFindingKeys_(sheetR1),'REGION 2':getExistingFindingKeys_(sheetR2)};
   const newRows = {'REGION 1':[],'REGION 2':[]};
@@ -243,8 +243,11 @@ function executeAutoFinding(year, month, startDay, endDay, targetStores, targetM
       const scanOut = collectStoreFindings_(opened.ss, storeName, startDay, endDay, targetMode);
       scanOut.newArrivals.forEach(function(note){newArrivalNotes.push(note);});
       scanOut.findings.forEach(function(f) {
-        const resolvedItem = resolveDropdownItem_(f.rawItem, f.findingSheet, f.category, dropdownLookup[targetRegion], f.uom);
-        if (!resolvedItem) { warnings.push(storeName + ' Tgl ' + f.dataDate + ': "' + f.rawItem + '" tidak ditemukan di dropdown ITEM ' + targetRegion); return; }
+        let resolvedItem = resolveDropdownItem_(f.rawItem, f.findingSheet, f.category, dropdownLookup[targetRegion], f.uom);
+        // Item yang belum ada di dropdown tetap direkam (ditandai saat penulisan)
+        if (!resolvedItem) {
+          resolvedItem = f.uom ? f.rawItem + ' (' + f.uom + ')' : resolveDropdownItem_(f.rawItem, f.findingSheet, f.category, null, f.uom);
+        }
         const uniqueKey = [f.dataDate,storeName,normalizeKey_(f.findingSheet),normalizeKey_(f.klasifikasi),normalizeKey_(resolvedItem)].join('|');
         if (existingKeys[targetRegion][uniqueKey]) return;
         const cl = colLookup[targetRegion];
@@ -268,7 +271,7 @@ function executeAutoFinding(year, month, startDay, endDay, targetStores, targetM
 
   [['REGION 1', sheetR1], ['REGION 2', sheetR2]].forEach(function(p) {
     try {
-      appendRowsAfterLastData_(p[1], sortRowsByDate_(newRows[p[0]], storesToProcess));
+      appendRecapRows_(p[1], sortRowsByDate_(newRows[p[0]], storesToProcess), warnings);
     } catch (err) {
       warnings.push('Gagal menulis ke ' + p[0] + ': ' + err.message);
       newRows[p[0]] = [];
@@ -279,6 +282,84 @@ function executeAutoFinding(year, month, startDay, endDay, targetStores, targetM
     processedCount:scannedCount, selectedCount:storesToProcess.length, startDay:startDay, endDay:endDay,
     region1Added:newRows['REGION 1'].length, region2Added:newRows['REGION 2'].length,
     missingFiles:warnings, newArrivalNotes:newArrivalNotes};
+}
+
+/**
+- ============================================================================
+- HELPER KHUSUS AUTO RECAP (DROPDOWN & PENULISAN)
+- ============================================================================
+ */
+// Daftar nilai dari sebuah rule dropdown (list manual ATAU list dari range). null = bukan dropdown.
+function getRuleValues_(rule) {
+  if (!rule) return null;
+  const type = rule.getCriteriaType();
+  const args = rule.getCriteriaValues();
+  let values = null;
+  if (type === SpreadsheetApp.DataValidationCriteria.VALUE_IN_LIST) {
+    values = args[0];
+  } else if (type === SpreadsheetApp.DataValidationCriteria.VALUE_IN_RANGE) {
+    values = [].concat.apply([], args[0].getDisplayValues());
+  }
+  return values ? values.map(String).filter(function(v) { return v.trim() !== ''; }) : null;
+}
+
+// Baca dropdown dari baris yang AKAN ditulis (bukan dari baris 2/10).
+function getRecapDropdownLookup_(sheet, col) {
+  const row = Math.min(findLastFilledDataRow_(sheet) + 1, sheet.getMaxRows());
+  const rule = sheet.getRange(row, col).getDataValidation();
+  const values = getRuleValues_(rule);
+  if (!values) return getItemDropdownLookup_(sheet, col);
+  const info = { strict: !rule.getAllowInvalid(), exactMap: {}, list: values };
+  values.forEach(function(v) { info.exactMap[normalizeKey_(v)] = v; });
+  return info;
+}
+
+// Sama seperti appendRowsAfterLastData_, tetapi tiap sel D-H dicek dulu ke dropdown-nya
+// sehingga satu item yang tidak terdaftar tidak menggagalkan seluruh rekap.
+function appendRecapRows_(sheet, rows, warnings) {
+  if (!sheet || rows.length === 0) return;
+  const startRow = findLastFilledDataRow_(sheet) + 1;
+  const endRow = startRow + rows.length - 1;
+  if (endRow > sheet.getMaxRows()) {
+    sheet.insertRowsAfter(sheet.getMaxRows(), endRow - sheet.getMaxRows());
+  }
+
+  const range = sheet.getRange(startRow, 1, rows.length, rows[0].length);
+  const rules = range.getDataValidations();
+  const cache = {};
+  const unlisted = {};
+
+  const output = rows.map(function(row, i) {
+    const out = row.slice();
+    for (let c = 3; c <= 7; c++) {
+      const rule = rules[i][c];
+      const values = getRuleValues_(rule);
+      if (!values || out[c] === '' || values.indexOf(String(out[c])) > -1) continue;
+
+      const key = normalizeKey_(out[c]);
+      if (!cache[c + '|' + key]) {
+        cache[c + '|' + key] = values.filter(function(v) { return normalizeKey_(v) === key; });
+      }
+      const match = cache[c + '|' + key];
+      if (match.length) { out[c] = match[0]; continue; }
+
+      // Tidak ada di dropdown: sel ini diizinkan menerima nilai (muncul tanda peringatan)
+      if (!rule.getAllowInvalid()) {
+        sheet.getRange(startRow + i, c + 1).setDataValidation(rule.copy().setAllowInvalid(true).build());
+      }
+      const label = '"' + out[c] + '" (kolom ' + columnToLetter_(c + 1) + ')';
+      if (!unlisted[label]) unlisted[label] = [];
+      unlisted[label].push(startRow + i);
+    }
+    return out;
+  });
+
+  range.setValues(output);
+  SpreadsheetApp.flush(); // agar error penulisan tertangkap di try/catch pemanggil
+
+  Object.keys(unlisted).forEach(function(label) {
+    warnings.push(sheet.getName() + ': ' + label + ' belum ada di dropdown, tetap direkam di baris ' + unlisted[label].join(', '));
+  });
 }
 
 /**
