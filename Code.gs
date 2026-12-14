@@ -706,7 +706,7 @@ function executeAutoUpdateStatus(year, month, startDay, endDay, targetStores, ta
     });
   });
 
-  // 2) Tentukan status baru tiap baris
+  // 2) Tentukan status baru tiap baris & pastikan highlight merah #ea4335 tetap terjaga di file Data Analysis
   const updates = [];
   let toNotClear = 0, toOnTime = 0, toOverdue = 0, unchanged = 0, processedCount = 0;
   const storeDetails = [];
@@ -741,6 +741,13 @@ function executeAutoUpdateStatus(year, month, startDay, endDay, targetStores, ta
             });
             thresholdByRegion[rg] = set;
           });
+
+          // Pastikan setiap item temuan yang diperiksa di Auto Update Status (baik Not Clear maupun Clear)
+          // tetap berwarna merah #ea4335 di file Data Analysis store (jika berformat Google Sheets)
+          if (entry.info.isGoogleSheet) {
+            preserveDataAnalysisHighlights_(opened.ss, rows, dropdown, sheetOk);
+          }
+
           processedCount++;
         }
       } catch (err) {
@@ -815,6 +822,234 @@ function executeAutoUpdateStatus(year, month, startDay, endDay, targetStores, ta
     totalChanged: toNotClear + toOnTime + toOverdue,
     storeDetails: storeDetails, missingFiles: warnings
   };
+}
+
+/**
+ * Helper khusus Auto Update Status:
+ * Memastikan setiap item temuan yang diperiksa di Auto Update Status (baik Not Clear maupun Clear)
+ * tetap memiliki highlight merah #ea4335 pada sel targetnya di file Data Analysis store
+ * (dan menghapus Conditional Formatting yang menimpa sel tersebut menjadi putih jika ada).
+ */
+function preserveDataAnalysisHighlights_(storeSs, rows, dropdown, sheetOk) {
+  const bySheet = {
+    'PENYUSUTAN': [],
+    'ANALYSIS USAGE': [],
+    'KITCHEN SUPPLIES SO': []
+  };
+  rows.forEach(function(x) {
+    if (sheetOk[x.fsKey] && bySheet[x.fsKey]) {
+      bySheet[x.fsKey].push(x);
+    }
+  });
+
+  // 1. Sheet Penyusutan (kolom QTY & %)
+  if (bySheet['PENYUSUTAN'].length > 0) {
+    const shPen = findSheetFlexible_(storeSs, 'Penyusutan');
+    if (shPen && shPen.getLastRow() >= 4) {
+      const penData = shPen.getDataRange().getValues();
+      const rowMap = {};
+      let penCategory = 'BUAH POTONG';
+      for (let r = 0; r < penData.length; r++) {
+        if (rowHasAdjustByCC_(penData[r])) continue;
+        const colA = normalizeKey_(penData[r][0]);
+        const rawItem = String(penData[r][1] || '').trim();
+        const itemUpper = normalizeKey_(rawItem);
+        if (!rawItem) continue;
+        if (colA === 'SKU' || itemUpper === 'BUAH POTONG' || itemUpper === 'BUAH PERAS' || itemUpper === 'TOTAL') {
+          if (itemUpper === 'BUAH POTONG' || itemUpper === 'BUAH PERAS') penCategory = itemUpper;
+          continue;
+        }
+        const entry = { rowNum: r + 1, rawItem: rawItem, category: penCategory, colLen: penData[r].length };
+        (rowMap[itemUpper] = rowMap[itemUpper] || []).push(entry);
+      }
+
+      const cellA1s = [];
+      const targetCoords = [];
+      bySheet['PENYUSUTAN'].forEach(function(x) {
+        const itemNorm = normalizeKey_(x.item);
+        const strippedNorm = normalizeKey_(x.item.replace(/\s*\([^)]*\)\s*$/, ''));
+        const candidates = rowMap[strippedNorm] || rowMap[itemNorm] || [];
+        candidates.forEach(function(ent) {
+          const resolved = resolveDropdownItem_(ent.rawItem, 'PENYUSUTAN', ent.category, dropdown[x.region].item, '');
+          if (normalizeKey_(resolved) !== itemNorm && strippedNorm !== normalizeKey_(ent.rawItem)) return;
+          const qtyCol = 6 + (x.day - 1) * 5;
+          const pctCol = 7 + (x.day - 1) * 5;
+          if (pctCol >= ent.colLen) return;
+          cellA1s.push(columnToLetter_(qtyCol + 1) + ent.rowNum);
+          cellA1s.push(columnToLetter_(pctCol + 1) + ent.rowNum);
+          targetCoords.push({ row: ent.rowNum, col: qtyCol + 1 });
+          targetCoords.push({ row: ent.rowNum, col: pctCol + 1 });
+        });
+      });
+
+      if (cellA1s.length > 0) {
+        removeOverlappingWhiteCfRules_(shPen, targetCoords);
+        shPen.getRangeList(cellA1s).setBackground(AUTO_FINDING_CFG.HIGHLIGHT_COLOR);
+      }
+    }
+  }
+
+  // 2. Sheet Variance - Usage (kolom QTY)
+  if (bySheet['ANALYSIS USAGE'].length > 0) {
+    const shVar = findSheetFlexible_(storeSs, 'Variance - Usage');
+    if (shVar && shVar.getLastRow() >= 4) {
+      const varData = shVar.getDataRange().getValues();
+      const rowMap = {};
+      let currentCategory = '';
+      const knownCategories = ['BUAH POTONG', 'BUAH FROZEN', 'BUAH PERAS', 'CEMILAN', 'NEW PRODUCT DEVELOPMENT'];
+      for (let r = 0; r < varData.length; r++) {
+        const sku = normalizeKey_(varData[r][0]);
+        const rawItem = String(varData[r][1] || '').trim();
+        const itemUpper = normalizeKey_(rawItem);
+        if (!rawItem) continue;
+        if (sku === 'SKU' || knownCategories.indexOf(itemUpper) > -1 || itemUpper === 'TOTAL') {
+          if (knownCategories.indexOf(itemUpper) > -1) currentCategory = itemUpper;
+          continue;
+        }
+        if (!currentCategory || rowHasAdjustByCC_(varData[r])) continue;
+        const entry = { rowNum: r + 1, rawItem: rawItem, category: currentCategory, colLen: varData[r].length };
+        (rowMap[itemUpper] = rowMap[itemUpper] || []).push(entry);
+      }
+
+      const cellA1s = [];
+      const targetCoords = [];
+      bySheet['ANALYSIS USAGE'].forEach(function(x) {
+        const itemNorm = normalizeKey_(x.item);
+        const strippedNorm = normalizeKey_(x.item.replace(/\s*\([^)]*\)\s*$/, ''));
+        const candidates = rowMap[strippedNorm] || rowMap[itemNorm] || [];
+        candidates.forEach(function(ent) {
+          const resolved = resolveDropdownItem_(ent.rawItem, 'ANALYSIS - USAGE', ent.category, dropdown[x.region].item, '');
+          if (normalizeKey_(resolved) !== itemNorm && strippedNorm !== normalizeKey_(ent.rawItem)) return;
+          const qtyCol = 6 + (x.day - 1) * 5;
+          if (qtyCol >= ent.colLen) return;
+          cellA1s.push(columnToLetter_(qtyCol + 1) + ent.rowNum);
+          targetCoords.push({ row: ent.rowNum, col: qtyCol + 1 });
+        });
+      });
+
+      if (cellA1s.length > 0) {
+        removeOverlappingWhiteCfRules_(shVar, targetCoords);
+        shVar.getRangeList(cellA1s).setBackground(AUTO_FINDING_CFG.HIGHLIGHT_COLOR);
+      }
+    }
+  }
+
+  // 3. Sheet Kitchen Supplies - SO (kolom USAGE)
+  if (bySheet['KITCHEN SUPPLIES SO'].length > 0) {
+    const shKit = findSheetFlexible_(storeSs, 'Kitchen Supplies - SO');
+    if (shKit && shKit.getLastRow() >= 5) {
+      const kitData = shKit.getDataRange().getValues();
+      const rowMap = {};
+      for (let r = 0; r < kitData.length; r++) {
+        if (rowHasAdjustByCC_(kitData[r])) continue;
+        const colA = normalizeKey_(kitData[r][0]);
+        const rawItem = String(kitData[r][1] || '').trim();
+        const uom = String(kitData[r][2] || '').trim();
+        const itemUpper = normalizeKey_(rawItem);
+        if (!rawItem) continue;
+        if (colA === 'SKU' || itemUpper === 'KITCHEN SUPPLIES' || itemUpper === 'TOTAL') continue;
+        const entry = { rowNum: r + 1, rawItem: rawItem, uom: uom, colLen: kitData[r].length };
+        (rowMap[itemUpper] = rowMap[itemUpper] || []).push(entry);
+      }
+
+      const cellA1s = [];
+      const targetCoords = [];
+      bySheet['KITCHEN SUPPLIES SO'].forEach(function(x) {
+        const itemNorm = normalizeKey_(x.item);
+        const strippedNorm = normalizeKey_(x.item.replace(/\s*\([^)]*\)\s*$/, ''));
+        const candidates = rowMap[strippedNorm] || rowMap[itemNorm] || [];
+        candidates.forEach(function(ent) {
+          const resolved = resolveDropdownItem_(ent.rawItem, 'Kitchen Supplies - SO', 'KITCHEN SUPPLIES', dropdown[x.region].item, ent.uom);
+          if (normalizeKey_(resolved) !== itemNorm && strippedNorm !== normalizeKey_(ent.rawItem)) return;
+          const usageCol = 8 + (x.day - 1) * 3;
+          if (usageCol >= ent.colLen) return;
+          cellA1s.push(columnToLetter_(usageCol + 1) + ent.rowNum);
+          targetCoords.push({ row: ent.rowNum, col: usageCol + 1 });
+        });
+      });
+
+      if (cellA1s.length > 0) {
+        removeOverlappingWhiteCfRules_(shKit, targetCoords);
+        shKit.getRangeList(cellA1s).setBackground(AUTO_FINDING_CFG.HIGHLIGHT_COLOR);
+      }
+    }
+  }
+}
+
+/**
+ * Menghapus aturan Conditional Formatting yang menimpa warna background sel target menjadi putih (#ffffff)
+ * tanpa menyentuh sel lain di dalam range Conditional Formatting tersebut.
+ */
+function removeOverlappingWhiteCfRules_(sheet, targetCoords) {
+  if (!sheet || !targetCoords || !targetCoords.length) return;
+  const rules = sheet.getConditionalFormatRules();
+  if (!rules || !rules.length) return;
+
+  const targetSet = {};
+  targetCoords.forEach(function(c) {
+    targetSet[c.row + ':' + c.col] = true;
+  });
+
+  let changed = false;
+  const nextRules = [];
+
+  rules.forEach(function(rule) {
+    const boolCond = rule.getBooleanCondition();
+    const bg = boolCond ? String(boolCond.getBackground() || '').toLowerCase() : '';
+    const isWhiteBg = (bg === '#ffffff' || bg === '#fff' || bg === 'white');
+    if (!isWhiteBg) {
+      nextRules.push(rule);
+      return;
+    }
+
+    const oldRanges = rule.getRanges();
+    const keptRanges = [];
+    let ruleModified = false;
+
+    oldRanges.forEach(function(rng) {
+      const r1 = rng.getRow(), r2 = rng.getLastRow();
+      const c1 = rng.getColumn(), c2 = rng.getLastColumn();
+      let hasHit = false;
+      for (let i = 0; i < targetCoords.length; i++) {
+        const tc = targetCoords[i];
+        if (tc.row >= r1 && tc.row <= r2 && tc.col >= c1 && tc.col <= c2) {
+          hasHit = true;
+          break;
+        }
+      }
+      if (!hasHit) {
+        keptRanges.push(rng);
+        return;
+      }
+
+      ruleModified = true;
+      for (let r = r1; r <= r2; r++) {
+        let segStart = null;
+        for (let c = c1; c <= c2 + 1; c++) {
+          const isTarget = (c <= c2) && !!targetSet[r + ':' + c];
+          if (!isTarget && c <= c2) {
+            if (segStart === null) segStart = c;
+          } else if (segStart !== null) {
+            keptRanges.push(sheet.getRange(r, segStart, 1, c - segStart));
+            segStart = null;
+          }
+        }
+      }
+    });
+
+    if (!ruleModified) {
+      nextRules.push(rule);
+    } else {
+      changed = true;
+      if (keptRanges.length > 0) {
+        nextRules.push(rule.copy().setRanges(keptRanges).build());
+      }
+    }
+  });
+
+  if (changed) {
+    sheet.setConditionalFormatRules(nextRules);
+  }
 }
 
 /**
